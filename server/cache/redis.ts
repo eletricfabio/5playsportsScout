@@ -8,14 +8,88 @@ let hasLoggedOfflineWarning = false;
 
 const REDIS_COOLDOWN_MS = 30_000;
 
+function stripQuotes(raw: string | undefined): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+export function getEffectiveRedisUrl(): string | null {
+  const candidate = stripQuotes(env.REDIS_URL) || stripQuotes(env.UPSTASH_REDIS_URL);
+  if (!candidate || candidate.includes('CHANGE_ME') || candidate.includes('YOUR_UPSTASH')) {
+    return null;
+  }
+  return candidate;
+}
+
+function getSanitizedRedisTarget(): string {
+  const urlStr = getEffectiveRedisUrl();
+  if (urlStr) {
+    try {
+      const parsed = new URL(urlStr);
+      return `${parsed.hostname}:${parsed.port || '6379'}`;
+    } catch {
+      return 'REDIS_URL (inválida)';
+    }
+  }
+  return `${env.REDIS_HOST}:${env.REDIS_PORT}`;
+}
+
+function buildUrlRedisOptions(urlStr: string, forBullMq: boolean): RedisOptions {
+  const parsed = new URL(urlStr);
+  const useTls = parsed.protocol === 'rediss:' || env.REDIS_TLS_ENABLED;
+  const dbIndex =
+    parsed.pathname && parsed.pathname.length > 1 ? Number(parsed.pathname.slice(1)) : 0;
+
+  const options: RedisOptions = {
+    host: parsed.hostname,
+    port: Number(parsed.port || 6379),
+    username: parsed.username ? decodeURIComponent(parsed.username) : undefined,
+    password: parsed.password ? decodeURIComponent(parsed.password) : undefined,
+    ...(dbIndex > 0 ? { db: dbIndex } : {}),
+    connectTimeout: 8_000,
+    enableReadyCheck: false,
+    maxRetriesPerRequest: forBullMq ? null : 1,
+    ...(useTls
+      ? {
+          tls: {
+            rejectUnauthorized: true,
+            servername: parsed.hostname,
+          },
+        }
+      : {}),
+  };
+
+  if (!forBullMq) {
+    options.lazyConnect = true;
+    options.retryStrategy = (times: number) => {
+      if (times >= 2) {
+        redisCooldownUntil = Date.now() + REDIS_COOLDOWN_MS;
+        return null;
+      }
+      return 200;
+    };
+  } else {
+    options.retryStrategy = (times: number) => Math.min(times * 500, 10_000);
+  }
+
+  return options;
+}
+
 function buildBaseRedisOptions(forBullMq = false): RedisOptions {
   const options: RedisOptions = {
     host: env.REDIS_HOST,
     port: env.REDIS_PORT,
     db: env.REDIS_DB,
     lazyConnect: true,
-    enableReadyCheck: true,
-    connectTimeout: 2500,
+    enableReadyCheck: false,
+    connectTimeout: 8_000,
     maxRetriesPerRequest: forBullMq ? null : 1,
     retryStrategy: (times: number) => {
       if (forBullMq) {
@@ -35,26 +109,25 @@ function buildBaseRedisOptions(forBullMq = false): RedisOptions {
   }
 
   if (env.REDIS_TLS_ENABLED) {
-    options.tls = { rejectUnauthorized: true };
+    options.tls = { rejectUnauthorized: true, servername: env.REDIS_HOST };
   }
 
   return options;
 }
 
 export function getBullMqConnectionOptions(): ConnectionOptions {
-  if (env.REDIS_URL && !env.REDIS_URL.includes('CHANGE_ME')) {
-    const parsed = new URL(env.REDIS_URL);
+  const urlStr = getEffectiveRedisUrl();
+  if (urlStr) {
+    const opts = buildUrlRedisOptions(urlStr, true);
     return {
-      host: parsed.hostname,
-      port: Number(parsed.port || 6379),
-      username: parsed.username || undefined,
-      password: parsed.password || undefined,
-      db: parsed.pathname && parsed.pathname.length > 1 ? Number(parsed.pathname.slice(1)) : 0,
+      host: opts.host,
+      port: opts.port,
+      username: opts.username,
+      password: opts.password,
+      ...(opts.db ? { db: opts.db } : {}),
       maxRetriesPerRequest: null,
-      enableReadyCheck: true,
-      ...(parsed.protocol === 'rediss:' || env.REDIS_TLS_ENABLED
-        ? { tls: { rejectUnauthorized: true } }
-        : {}),
+      enableReadyCheck: false,
+      ...(opts.tls ? { tls: opts.tls } : {}),
     };
   }
   const base = buildBaseRedisOptions(true);
@@ -64,7 +137,7 @@ export function getBullMqConnectionOptions(): ConnectionOptions {
     password: base.password,
     db: base.db,
     maxRetriesPerRequest: null,
-    enableReadyCheck: true,
+    enableReadyCheck: false,
     ...(base.tls ? { tls: base.tls } : {}),
   };
 }
@@ -75,19 +148,9 @@ export function getRedisClient(): Redis {
   }
 
   if (!redisClientInstance) {
-    if (env.REDIS_URL && !env.REDIS_URL.includes('CHANGE_ME')) {
-      redisClientInstance = new Redis(env.REDIS_URL, {
-        lazyConnect: true,
-        connectTimeout: 2500,
-        maxRetriesPerRequest: 1,
-        retryStrategy: (times: number) => {
-          if (times >= 2) {
-            redisCooldownUntil = Date.now() + REDIS_COOLDOWN_MS;
-            return null;
-          }
-          return 200;
-        },
-      });
+    const urlStr = getEffectiveRedisUrl();
+    if (urlStr) {
+      redisClientInstance = new Redis(buildUrlRedisOptions(urlStr, false));
     } else {
       redisClientInstance = new Redis(buildBaseRedisOptions(false));
     }
@@ -99,12 +162,22 @@ export function getRedisClient(): Redis {
 
     redisClientInstance.on('error', (err) => {
       const code = (err as NodeJS.ErrnoException).code;
-      if (code === 'ECONNREFUSED' || err.message.includes('ECONNREFUSED')) {
+      const isNetworkOrAuthFailure =
+        code === 'ECONNREFUSED' ||
+        code === 'ENOTFOUND' ||
+        code === 'ETIMEDOUT' ||
+        code === 'EAI_AGAIN' ||
+        code === 'ECONNRESET' ||
+        err.message.includes('ECONNREFUSED') ||
+        err.message.includes('WRONGPASS') ||
+        err.message.includes('NOAUTH');
+
+      if (isNetworkOrAuthFailure) {
         redisCooldownUntil = Date.now() + REDIS_COOLDOWN_MS;
         if (!hasLoggedOfflineWarning) {
           hasLoggedOfflineWarning = true;
           console.warn(
-            `[Redis] Indisponível em ${env.REDIS_HOST}:${env.REDIS_PORT} — operando em modo degradado até reconexão.`,
+            `[Redis] Indisponível em ${getSanitizedRedisTarget()} (${err.message}) — operando em modo degradado até reconexão.`,
           );
         }
         return;

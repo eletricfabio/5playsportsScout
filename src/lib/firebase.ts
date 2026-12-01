@@ -25,10 +25,15 @@ function normalizeEnvValue(raw: string | undefined): string {
   return value;
 }
 
+const storageBucket = normalizeEnvValue(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET);
+const messagingSenderId = normalizeEnvValue(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID);
+
 const firebaseConfig = {
   apiKey: normalizeEnvValue(import.meta.env.VITE_FIREBASE_API_KEY),
   authDomain: normalizeEnvValue(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN),
   projectId: normalizeEnvValue(import.meta.env.VITE_FIREBASE_PROJECT_ID),
+  ...(storageBucket ? { storageBucket } : {}),
+  ...(messagingSenderId ? { messagingSenderId } : {}),
   appId: normalizeEnvValue(import.meta.env.VITE_FIREBASE_APP_ID),
 };
 

@@ -24,8 +24,9 @@ const envSchema = z.object({
   DB_POOL_MIN: z.coerce.number().int().min(0).default(2),
   DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(20),
 
-  // Redis
+  // Redis (Local / Upstash TLS)
   REDIS_URL: z.string().optional(),
+  UPSTASH_REDIS_URL: z.string().optional(),
   REDIS_HOST: z.string().default('localhost'),
   REDIS_PORT: z.coerce.number().int().default(6379),
   REDIS_PASSWORD: z.string().optional().default(''),

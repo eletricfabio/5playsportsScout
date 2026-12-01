@@ -1,14 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import {
   Building2,
   ChevronRight,
   Eye,
   EyeOff,
-  KeyRound,
   LogOut,
-  ShieldCheck,
 } from 'lucide-react';
-import { apiRequest } from '../lib/apiClient';
 import {
   firebaseInitError,
   isFirebaseConfigured,
@@ -23,7 +20,6 @@ import type {
   AuthenticatedUser,
   CategorySummary,
   ClubSummary,
-  HealthStatusResponse,
 } from '../types/api';
 import { ErrorAlertCard } from './StateFeedback';
 
@@ -59,27 +55,8 @@ export function AuthClubGate({
   const [showPassword, setShowPassword] = useState(false);
   const [submittingMethod, setSubmittingMethod] = useState<'email' | 'google' | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [health, setHealth] = useState<HealthStatusResponse | null>(null);
 
   const isAuthenticating = submittingMethod !== null;
-
-  useEffect(() => {
-    let active = true;
-    apiRequest<HealthStatusResponse>('/status', { skipAuth: true })
-      .then((data) => {
-        if (active && data?.services) {
-          setHealth(data);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setHealth(null);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   async function handleLoginSubmit(e: FormEvent) {
     e.preventDefault();
@@ -152,73 +129,8 @@ export function AuthClubGate({
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Coluna Esquerda: Identidade e Segurança LGPD */}
-          <section className="flex flex-col justify-between rounded-md border border-border-subtle bg-card-surface p-6 lg:col-span-5">
-            <div>
-              <div className="flex items-center gap-3">
-                <img
-                  src="/assets/aistudio/logo_insta_perfil_pr_8ade9f.png_4a87e1f3.png"
-                  alt="5Play Sports"
-                  className="h-12 w-12 rounded border border-border-subtle object-cover"
-                />
-                <div>
-                  <span className="text-xs font-bold uppercase tracking-wider text-text-muted">
-                    Acesso Corporativo Multi-Clube
-                  </span>
-                  <h2 className="font-display text-xl font-bold text-on-card-surface">
-                    Autenticação &amp; Escopo
-                  </h2>
-                </div>
-              </div>
-
-              <p className="mt-4 text-sm leading-relaxed text-text-secondary">
-                Conecte-se com sua conta verificada no Firebase Authentication para acessar os
-                painéis analíticos de scout, acompanhamento estatural e prontuários clínicos do
-                clube selecionado.
-              </p>
-
-              <div className="mt-6 space-y-3 border-t border-border-subtle pt-5 text-xs text-text-secondary">
-                <div className="flex items-start gap-2.5">
-                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" />
-                  <div>
-                    <p className="font-bold text-on-card-surface">
-                      Segregação Clínica &amp; LGPD (Art. 11 e 14)
-                    </p>
-                    <p className="mt-0.5">
-                      Dados de bioimpedância, anamnese e lesões de atletas menores exigem perfil
-                      clínico autorizado e termo de consentimento vigente.
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-2.5">
-                  <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-bi-blue" />
-                  <div>
-                    <p className="font-bold text-on-card-surface">
-                      Validação por ID Token &amp; RBAC
-                    </p>
-                    <p className="mt-0.5">
-                      Todas as chamadas enviam o token JWT assinado pelo Firebase e o cabeçalho de
-                      contexto <span className="font-mono">X-Club-Id</span>.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {health && (
-              <div className="mt-6 border-t border-border-subtle pt-4 text-xs text-text-muted">
-                <span>Infraestrutura API: </span>
-                <span className="font-bold text-on-card-surface">
-                  PostgreSQL ({health.services.postgres}) · Redis ({health.services.redis})
-                </span>
-              </div>
-            )}
-          </section>
-
-          {/* Coluna Direita: Login Firebase + Seleção de Clube & Categoria */}
-          <section className="rounded-md border border-border-subtle bg-card-surface p-6 lg:col-span-7">
+      <main className="mx-auto max-w-xl px-4 py-10 sm:px-6">
+        <section className="rounded-md border border-border-subtle bg-card-surface p-6">
             {!isFirebaseConfigured || firebaseInitError ? (
               <div className="space-y-4">
                 <h2 className="font-display text-lg font-bold text-on-card-surface">
@@ -487,7 +399,6 @@ export function AuthClubGate({
               </div>
             )}
           </section>
-        </div>
       </main>
     </div>
   );
