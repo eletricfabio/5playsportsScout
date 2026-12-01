@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import esbuild from 'esbuild';
 
-const outFile = path.resolve(process.cwd(), 'api', 'index.cjs');
+const outFile = path.resolve(process.cwd(), 'api', '_handler.cjs');
 fs.mkdirSync(path.dirname(outFile), { recursive: true });
 
 await esbuild.build({

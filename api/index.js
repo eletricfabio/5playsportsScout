@@ -1,0 +1,7 @@
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const mod = require('./_handler.cjs');
+const handler = mod.default || mod;
+
+export default handler;
