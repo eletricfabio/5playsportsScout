@@ -55,6 +55,8 @@ const envSchema = z.object({
   // Firebase Admin
   FIREBASE_PROJECT_ID: optionalString(''),
   VITE_FIREBASE_PROJECT_ID: optionalString(''),
+  ID_DO_PROJETO_VITE_FIREBASE: optionalString(''),
+  VITE_FIREBASE_AUTH_DOMAIN: optionalString(''),
   FIREBASE_CLIENT_EMAIL: optionalString(''),
   FIREBASE_PRIVATE_KEY: optionalString(''),
   FIREBASE_CHECK_REVOKED_TOKENS: z

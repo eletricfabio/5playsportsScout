@@ -28,13 +28,21 @@ function normalizeEnvValue(raw: string | undefined): string {
   return value;
 }
 
+const authDomain = normalizeEnvValue(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN);
+const inferredProjectId = authDomain.endsWith('.firebaseapp.com')
+  ? authDomain.slice(0, -'.firebaseapp.com'.length)
+  : '';
+const projectId =
+  normalizeEnvValue(import.meta.env.VITE_FIREBASE_PROJECT_ID) ||
+  normalizeEnvValue(import.meta.env.ID_DO_PROJETO_VITE_FIREBASE) ||
+  inferredProjectId;
 const storageBucket = normalizeEnvValue(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET);
 const messagingSenderId = normalizeEnvValue(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID);
 
 const firebaseConfig = {
   apiKey: normalizeEnvValue(import.meta.env.VITE_FIREBASE_API_KEY),
-  authDomain: normalizeEnvValue(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN),
-  projectId: normalizeEnvValue(import.meta.env.VITE_FIREBASE_PROJECT_ID),
+  authDomain,
+  projectId,
   ...(storageBucket ? { storageBucket } : {}),
   ...(messagingSenderId ? { messagingSenderId } : {}),
   appId: normalizeEnvValue(import.meta.env.VITE_FIREBASE_APP_ID),

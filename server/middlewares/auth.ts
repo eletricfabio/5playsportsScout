@@ -44,7 +44,16 @@ function getFirebaseAdminApp(): { app: App; hasCert: boolean } {
     return { app: firebaseApp, hasCert: firebaseHasCert };
   }
 
-  const projectId = stripQuotes(env.FIREBASE_PROJECT_ID || env.VITE_FIREBASE_PROJECT_ID);
+  const rawAuthDomain = stripQuotes(env.VITE_FIREBASE_AUTH_DOMAIN);
+  const inferredProjectId = rawAuthDomain.endsWith('.firebaseapp.com')
+    ? rawAuthDomain.slice(0, -'.firebaseapp.com'.length)
+    : '';
+  const projectId = stripQuotes(
+    env.FIREBASE_PROJECT_ID ||
+      env.VITE_FIREBASE_PROJECT_ID ||
+      env.ID_DO_PROJETO_VITE_FIREBASE ||
+      inferredProjectId,
+  );
   const clientEmail = stripQuotes(env.FIREBASE_CLIENT_EMAIL);
   const rawPrivateKey = stripQuotes(env.FIREBASE_PRIVATE_KEY);
 

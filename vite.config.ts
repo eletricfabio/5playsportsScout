@@ -6,6 +6,7 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    envPrefix: ['VITE_', 'ID_DO_PROJETO_VITE_FIREBASE'],
     plugins: [
       react(),
       tailwindcss(),
