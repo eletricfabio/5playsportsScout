@@ -3,14 +3,28 @@ import { env } from '../config/env.ts';
 
 let poolInstance: Pool | null = null;
 
-function buildSslConfig(): boolean | { rejectUnauthorized: boolean } {
-  if (env.POSTGRES_SSL_MODE === 'disable') {
-    return false;
-  }
+function buildSslConfig(connectionString?: string): boolean | { rejectUnauthorized: boolean } {
   if (env.POSTGRES_SSL_MODE === 'verify-full') {
     return { rejectUnauthorized: true };
   }
-  return { rejectUnauthorized: false };
+  if (env.POSTGRES_SSL_MODE === 'require') {
+    return { rejectUnauthorized: false };
+  }
+  if (connectionString) {
+    try {
+      const parsed = new URL(connectionString);
+      const sslMode = parsed.searchParams.get('sslmode');
+      if (sslMode === 'verify-full') {
+        return { rejectUnauthorized: true };
+      }
+      if (sslMode === 'require' || sslMode === 'verify-ca' || sslMode === 'prefer') {
+        return { rejectUnauthorized: false };
+      }
+    } catch {
+      // Fallback to POSTGRES_SSL_MODE
+    }
+  }
+  return false;
 }
 
 export function getPgPool(): Pool {
@@ -26,8 +40,8 @@ export function getPgPool(): Pool {
             min: env.DB_POOL_MIN,
             max: env.DB_POOL_MAX,
             idleTimeoutMillis: 30_000,
-            connectionTimeoutMillis: 5_000,
-            ssl: buildSslConfig(),
+            connectionTimeoutMillis: 10_000,
+            ssl: buildSslConfig(env.DATABASE_URL),
           }
         : {
             host: env.POSTGRES_HOST,
@@ -38,7 +52,7 @@ export function getPgPool(): Pool {
             min: env.DB_POOL_MIN,
             max: env.DB_POOL_MAX,
             idleTimeoutMillis: 30_000,
-            connectionTimeoutMillis: 5_000,
+            connectionTimeoutMillis: 10_000,
             ssl: buildSslConfig(),
           },
     );

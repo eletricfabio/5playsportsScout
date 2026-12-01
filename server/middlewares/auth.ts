@@ -34,9 +34,14 @@ function getFirebaseAdminApp(): App {
     return firebaseApp;
   }
 
-  const projectId = env.FIREBASE_PROJECT_ID.trim();
-  const clientEmail = env.FIREBASE_CLIENT_EMAIL.trim();
-  const rawPrivateKey = env.FIREBASE_PRIVATE_KEY.trim();
+  const stripQuotes = (v: string) =>
+    (v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))
+      ? v.slice(1, -1).trim()
+      : v;
+
+  const projectId = stripQuotes(env.FIREBASE_PROJECT_ID.trim());
+  const clientEmail = stripQuotes(env.FIREBASE_CLIENT_EMAIL.trim());
+  const rawPrivateKey = stripQuotes(env.FIREBASE_PRIVATE_KEY.trim());
 
   if (
     !projectId ||

@@ -8,11 +8,26 @@ import {
   type User,
 } from 'firebase/auth';
 
+function normalizeEnvValue(raw: string | undefined): string {
+  if (!raw) return '';
+  let value = raw.trim();
+  if (
+    (value.startsWith('"') && value.endsWith('"')) ||
+    (value.startsWith("'") && value.endsWith("'"))
+  ) {
+    value = value.slice(1, -1).trim();
+  }
+  if (value === 'undefined' || value === 'null') {
+    return '';
+  }
+  return value;
+}
+
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY?.trim() || '',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN?.trim() || '',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID?.trim() || '',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID?.trim() || '',
+  apiKey: normalizeEnvValue(import.meta.env.VITE_FIREBASE_API_KEY),
+  authDomain: normalizeEnvValue(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN),
+  projectId: normalizeEnvValue(import.meta.env.VITE_FIREBASE_PROJECT_ID),
+  appId: normalizeEnvValue(import.meta.env.VITE_FIREBASE_APP_ID),
 };
 
 const PLACEHOLDER_TOKENS = new Set([
@@ -23,17 +38,22 @@ const PLACEHOLDER_TOKENS = new Set([
   '1:000000000000:web:0000000000000000',
 ]);
 
+function isMissingOrPlaceholder(value: string): boolean {
+  if (!value || PLACEHOLDER_TOKENS.has(value)) return true;
+  return value.startsWith('MY_') || value.startsWith('REPLACE_WITH_');
+}
+
 export const missingFirebaseVars: string[] = [];
-if (PLACEHOLDER_TOKENS.has(firebaseConfig.apiKey)) {
+if (isMissingOrPlaceholder(firebaseConfig.apiKey)) {
   missingFirebaseVars.push('VITE_FIREBASE_API_KEY');
 }
-if (PLACEHOLDER_TOKENS.has(firebaseConfig.authDomain)) {
+if (isMissingOrPlaceholder(firebaseConfig.authDomain)) {
   missingFirebaseVars.push('VITE_FIREBASE_AUTH_DOMAIN');
 }
-if (PLACEHOLDER_TOKENS.has(firebaseConfig.projectId)) {
+if (isMissingOrPlaceholder(firebaseConfig.projectId)) {
   missingFirebaseVars.push('VITE_FIREBASE_PROJECT_ID');
 }
-if (PLACEHOLDER_TOKENS.has(firebaseConfig.appId)) {
+if (isMissingOrPlaceholder(firebaseConfig.appId)) {
   missingFirebaseVars.push('VITE_FIREBASE_APP_ID');
 }
 
@@ -41,10 +61,20 @@ export const isFirebaseConfigured = missingFirebaseVars.length === 0;
 
 let firebaseApp: FirebaseApp | null = null;
 let firebaseAuth: Auth | null = null;
+export let firebaseInitError: string | null = null;
 
 if (isFirebaseConfigured) {
-  firebaseApp = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
-  firebaseAuth = getAuth(firebaseApp);
+  try {
+    firebaseApp = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
+    firebaseAuth = getAuth(firebaseApp);
+  } catch (err) {
+    firebaseApp = null;
+    firebaseAuth = null;
+    firebaseInitError =
+      err instanceof Error
+        ? err.message
+        : 'Falha ao inicializar o Firebase Web SDK com as variáveis VITE_FIREBASE_*.';
+  }
 }
 
 export function subscribeAuthState(callback: (user: User | null) => void): () => void {
@@ -57,8 +87,11 @@ export function subscribeAuthState(callback: (user: User | null) => void): () =>
 
 export async function loginWithEmailPassword(email: string, password: string): Promise<User> {
   if (!firebaseAuth) {
+    if (firebaseInitError) {
+      throw new Error(`Erro na inicialização do Firebase: ${firebaseInitError}`);
+    }
     throw new Error(
-      `Firebase Web SDK não configurado. Defina as variáveis ${missingFirebaseVars.join(', ')} no arquivo .env.`,
+      `Firebase Web SDK não configurado. Defina as variáveis ${missingFirebaseVars.join(', ')} no ambiente (Vite/Vercel).`,
     );
   }
   const cred = await signInWithEmailAndPassword(firebaseAuth, email, password);

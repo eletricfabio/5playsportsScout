@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../lib/apiClient';
 import {
+  firebaseInitError,
   isFirebaseConfigured,
   loginWithEmailPassword,
   logoutFirebase,
@@ -200,20 +201,27 @@ export function AuthClubGate({
 
           {/* Coluna Direita: Login Firebase + Seleção de Clube & Categoria */}
           <section className="rounded-md border border-border-subtle bg-card-surface p-6 lg:col-span-7">
-            {!isFirebaseConfigured ? (
+            {!isFirebaseConfigured || firebaseInitError ? (
               <div className="space-y-4">
                 <h2 className="font-display text-lg font-bold text-on-card-surface">
                   Configuração do Firebase Authentication Pendente
                 </h2>
                 <p className="text-sm text-text-secondary">
-                  Para autenticar usuários reais em produção sem dados mockados, defina as chaves
-                  públicas do Firebase Web SDK no ambiente antes de compilar ou iniciar o frontend:
+                  {firebaseInitError
+                    ? 'As variáveis do Firebase foram informadas, mas ocorreu um erro ao inicializar o SDK:'
+                    : 'Para autenticar usuários reais em produção sem dados mockados, defina as chaves públicas do Firebase Web SDK no ambiente (Vite / Vercel) antes do build:'}
                 </p>
-                <div className="rounded border border-border-subtle bg-surface-subtle p-4 font-mono text-xs text-on-surface-subtle">
-                  {missingFirebaseVars.map((v) => (
-                    <div key={v}>{v}=...</div>
-                  ))}
-                </div>
+                {firebaseInitError ? (
+                  <div className="rounded border border-danger/30 bg-danger-bg p-4 font-mono text-xs text-danger">
+                    {firebaseInitError}
+                  </div>
+                ) : (
+                  <div className="rounded border border-border-subtle bg-surface-subtle p-4 font-mono text-xs text-on-surface-subtle">
+                    {missingFirebaseVars.map((v) => (
+                      <div key={v}>{v}=...</div>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : !firebaseEmail ? (
               <form onSubmit={handleLoginSubmit} className="space-y-5">
