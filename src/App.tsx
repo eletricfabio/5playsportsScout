@@ -20,7 +20,11 @@ import { Modal } from './components/Modal';
 import { RegistrationGrowthView } from './components/RegistrationGrowthView';
 import { EmptyStateCard, ErrorAlertCard, LoadingCardGrid } from './components/StateFeedback';
 import { apiRequest, type ApiContextHeaders } from './lib/apiClient';
-import { logoutFirebase, subscribeAuthState } from './lib/firebase';
+import {
+  isCurrentFirebaseEmailVerified,
+  logoutFirebase,
+  subscribeAuthState,
+} from './lib/firebase';
 import { formatDatePtBr, formatDecimalPtBr, POSITION_LABELS, ROLE_LABELS } from './lib/formatters';
 import type {
   AthleteRecord,
@@ -46,6 +50,7 @@ const NAV_TABS: Array<{ id: ModuleTab; label: string; icon: typeof BarChart3 }> 
 ];
 
 export default function App() {
+  const [firebaseUid, setFirebaseUid] = useState<string | null>(null);
   const [firebaseEmail, setFirebaseEmail] = useState<string | null>(null);
   const [firebaseEmailVerified, setFirebaseEmailVerified] = useState(true);
   const [authInitialized, setAuthInitialized] = useState(false);
@@ -97,6 +102,7 @@ export default function App() {
   // Subscribe to Firebase Web SDK auth state
   useEffect(() => {
     const unsub = subscribeAuthState((user) => {
+      setFirebaseUid(user ? user.uid : null);
       setFirebaseEmail(user ? (user.email ?? user.displayName ?? user.uid) : null);
       setFirebaseEmailVerified(user ? user.emailVerified : true);
       setAuthInitialized(true);
@@ -116,14 +122,13 @@ export default function App() {
   }, []);
 
   const loadUserAndClubs = useCallback(async () => {
-    if (!firebaseEmail) return;
+    if (!firebaseUid) return;
     setSessionLoading(true);
     setSessionError(null);
+    setFirebaseEmailVerified(isCurrentFirebaseEmailVerified());
     try {
-      const [meRes, clubsRes] = await Promise.all([
-        apiRequest<{ data: AuthenticatedUser }>('/me'),
-        apiRequest<{ data: ClubSummary[] }>('/clubs'),
-      ]);
+      const meRes = await apiRequest<{ data: AuthenticatedUser }>('/me');
+      const clubsRes = await apiRequest<{ data: ClubSummary[] }>('/clubs');
       setAuthUser(meRes.data);
       setClubs(clubsRes.data);
 
@@ -136,13 +141,13 @@ export default function App() {
     } finally {
       setSessionLoading(false);
     }
-  }, [firebaseEmail]);
+  }, [firebaseUid]);
 
   useEffect(() => {
-    if (firebaseEmail) {
+    if (firebaseUid) {
       void loadUserAndClubs();
     }
-  }, [firebaseEmail, loadUserAndClubs]);
+  }, [firebaseUid, loadUserAndClubs]);
 
   // Load categories when club changes
   useEffect(() => {

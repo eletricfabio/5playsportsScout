@@ -11,12 +11,14 @@ import {
 import { ApiError, apiRequest } from '../lib/apiClient';
 import {
   firebaseInitError,
+  getFirebaseErrorCode,
   isFirebaseConfigured,
   loginWithEmailPassword,
   loginWithGooglePopup,
   logoutFirebase,
   missingFirebaseVars,
   registerWithEmailPassword,
+  reloadCurrentFirebaseUser,
   sendVerificationEmailToCurrentUser,
   translateFirebaseAuthError,
 } from '../lib/firebase';
@@ -64,6 +66,7 @@ export function AuthClubGate({
   const [showPassword, setShowPassword] = useState(false);
   const [submittingMethod, setSubmittingMethod] = useState<'email' | 'google' | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [formErrorCode, setFormErrorCode] = useState<string | null>(null);
 
   // Onboarding: create club as director when user has 0 active memberships
   const [showCreateClub, setShowCreateClub] = useState(false);
@@ -76,6 +79,8 @@ export function AuthClubGate({
 
   const [verificationSent, setVerificationSent] = useState(false);
   const [sendingVerification, setSendingVerification] = useState(false);
+  const [checkingVerification, setCheckingVerification] = useState(false);
+  const [verificationStatusNotice, setVerificationStatusNotice] = useState<string | null>(null);
 
   const isAuthenticating = submittingMethod !== null;
 
@@ -83,6 +88,7 @@ export function AuthClubGate({
     e.preventDefault();
     if (isAuthenticating) return;
     setFormError(null);
+    setFormErrorCode(null);
     if (!email.trim() || !password) {
       setFormError('Informe o e-mail institucional e a senha.');
       return;
@@ -101,6 +107,7 @@ export function AuthClubGate({
       }
       onAuthenticated();
     } catch (err) {
+      setFormErrorCode(getFirebaseErrorCode(err) || null);
       setFormError(translateFirebaseAuthError(err));
     } finally {
       setSubmittingMethod(null);
@@ -110,11 +117,13 @@ export function AuthClubGate({
   async function handleGoogleLogin() {
     if (isAuthenticating) return;
     setFormError(null);
+    setFormErrorCode(null);
     setSubmittingMethod('google');
     try {
       await loginWithGooglePopup();
       onAuthenticated();
     } catch (err) {
+      setFormErrorCode(getFirebaseErrorCode(err) || null);
       setFormError(translateFirebaseAuthError(err));
     } finally {
       setSubmittingMethod(null);
@@ -153,11 +162,30 @@ export function AuthClubGate({
   async function handleResendVerification() {
     if (sendingVerification) return;
     setSendingVerification(true);
+    setVerificationStatusNotice(null);
     try {
       await sendVerificationEmailToCurrentUser();
       setVerificationSent(true);
     } finally {
       setSendingVerification(false);
+    }
+  }
+
+  async function handleRefreshVerification() {
+    if (checkingVerification) return;
+    setCheckingVerification(true);
+    setVerificationStatusNotice(null);
+    try {
+      const updatedUser = await reloadCurrentFirebaseUser();
+      if (updatedUser?.emailVerified) {
+        onAuthenticated();
+      } else {
+        setVerificationStatusNotice(
+          'O e-mail ainda consta como não verificado no Firebase. Confirme o link na sua caixa de entrada (ou Spam) e tente novamente.',
+        );
+      }
+    } finally {
+      setCheckingVerification(false);
     }
   }
 
@@ -167,9 +195,13 @@ export function AuthClubGate({
       : [];
 
   const hasSessionLookupError = Boolean(authError);
+  const isAuthUnauthorized = authError instanceof ApiError && authError.status === 401;
   const isBackendUnavailable =
     authError instanceof ApiError &&
     (authError.status === 404 || authError.status >= 500 || authError.status === 0);
+  const canSuggestGoogleFallback =
+    formErrorCode === 'auth/operation-not-allowed' ||
+    formErrorCode === 'auth/email-already-in-use';
 
   return (
     <div className="min-h-screen bg-canvas-bg">
@@ -247,6 +279,7 @@ export function AuthClubGate({
                     onClick={() => {
                       setAuthMode('login');
                       setFormError(null);
+                      setFormErrorCode(null);
                     }}
                     className={`whitespace-nowrap rounded px-2.5 py-1 transition ${
                       authMode === 'login'
@@ -261,6 +294,7 @@ export function AuthClubGate({
                     onClick={() => {
                       setAuthMode('register');
                       setFormError(null);
+                      setFormErrorCode(null);
                     }}
                     className={`whitespace-nowrap rounded px-2.5 py-1 transition ${
                       authMode === 'register'
@@ -274,8 +308,18 @@ export function AuthClubGate({
               </div>
 
               {formError && (
-                <div className="rounded border border-danger/30 bg-danger-bg px-3.5 py-2.5 text-sm text-danger">
-                  {formError}
+                <div className="space-y-2 rounded border border-danger/30 bg-danger-bg px-3.5 py-2.5 text-sm text-danger">
+                  <p>{formError}</p>
+                  {canSuggestGoogleFallback && (
+                    <button
+                      type="button"
+                      disabled={isAuthenticating}
+                      onClick={() => void handleGoogleLogin()}
+                      className="inline-flex items-center gap-1.5 rounded border border-danger/30 bg-card-surface px-2.5 py-1 text-xs font-bold text-on-card-surface hover:bg-surface-subtle disabled:opacity-60"
+                    >
+                      Usar Entrar com Google agora
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -436,21 +480,37 @@ export function AuthClubGate({
                   <div className="h-10 w-full rounded bg-surface-subtle" />
                 </div>
               ) : hasSessionLookupError ? (
-                <div className="rounded border border-border-strong bg-surface-subtle p-4 text-sm text-text-secondary">
-                  {isBackendUnavailable ? (
+                <div className="space-y-3 rounded border border-border-strong bg-surface-subtle p-4 text-sm text-text-secondary">
+                  {isAuthUnauthorized ? (
                     <>
+                      <p>
+                        Seu token Firebase expirou, foi revogado ou pertence a outro projeto. Clique
+                        em <strong>Tentar novamente</strong> para renovar o token ou faça login
+                        novamente.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void logoutFirebase()}
+                        className="inline-flex items-center gap-1.5 rounded border border-border-strong bg-card-surface px-3 py-1.5 text-xs font-bold text-on-card-surface hover:bg-surface-subtle"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        Entrar novamente
+                      </button>
+                    </>
+                  ) : isBackendUnavailable ? (
+                    <p>
                       A API <span className="font-mono">/api/v1</span> não respondeu corretamente
                       para carregar seu perfil e vínculos no PostgreSQL. Verifique as variáveis de
                       ambiente (<span className="font-mono">DATABASE_URL</span> e{' '}
                       <span className="font-mono">FIREBASE_PROJECT_ID</span>) e a função serverless{' '}
                       <span className="font-mono">/api/*</span>, depois clique em{' '}
                       <strong>Tentar novamente</strong>.
-                    </>
+                    </p>
                   ) : (
-                    <>
+                    <p>
                       Não foi possível validar sua sessão no servidor neste momento. Clique em{' '}
                       <strong>Tentar novamente</strong>.
-                    </>
+                    </p>
                   )}
                 </div>
               ) : clubs.length === 0 ? (
@@ -463,19 +523,34 @@ export function AuthClubGate({
                         <span className="font-mono">{firebaseEmail}</span>, entre com o{' '}
                         <strong>Google</strong> ou confirme seu e-mail pelo link enviado.
                       </p>
-                      <button
-                        type="button"
-                        disabled={sendingVerification || verificationSent}
-                        onClick={() => void handleResendVerification()}
-                        className="mt-2 inline-flex items-center gap-1.5 rounded border border-border-strong bg-card-surface px-2.5 py-1 font-bold text-on-card-surface hover:bg-surface-subtle disabled:opacity-60"
-                      >
-                        <MailCheck className="h-3.5 w-3.5" />
-                        {verificationSent
-                          ? 'E-mail de verificação enviado!'
-                          : sendingVerification
-                            ? 'Enviando...'
-                            : 'Reenviar e-mail de verificação'}
-                      </button>
+                      {verificationStatusNotice && (
+                        <p className="mt-1.5 font-medium">{verificationStatusNotice}</p>
+                      )}
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={checkingVerification}
+                          onClick={() => void handleRefreshVerification()}
+                          className="inline-flex items-center gap-1.5 rounded bg-header-dark px-2.5 py-1 font-bold text-white hover:bg-gray-800 disabled:opacity-60"
+                        >
+                          {checkingVerification
+                            ? 'Verificando...'
+                            : 'Já verifiquei meu e-mail — Atualizar'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={sendingVerification || verificationSent}
+                          onClick={() => void handleResendVerification()}
+                          className="inline-flex items-center gap-1.5 rounded border border-border-strong bg-card-surface px-2.5 py-1 font-bold text-on-card-surface hover:bg-surface-subtle disabled:opacity-60"
+                        >
+                          <MailCheck className="h-3.5 w-3.5" />
+                          {verificationSent
+                            ? 'E-mail de verificação enviado!'
+                            : sendingVerification
+                              ? 'Enviando...'
+                              : 'Reenviar e-mail de verificação'}
+                        </button>
+                      </div>
                     </div>
                   )}
 

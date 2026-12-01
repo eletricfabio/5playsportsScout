@@ -47,21 +47,21 @@ function buildUrl(
   return qs ? `${full}?${qs}` : full;
 }
 
-export async function apiRequest<T>(
-  path: string,
-  options?: {
+async function performFetch(
+  url: string,
+  options: {
     method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
-    query?: Record<string, string | number | boolean | undefined | null>;
     body?: unknown;
     formData?: FormData;
     context?: ApiContextHeaders;
     skipAuth?: boolean;
-  },
-): Promise<T> {
+  } | undefined,
+  forceTokenRefresh: boolean,
+): Promise<Response> {
   const headers: Record<string, string> = {};
 
   if (!options?.skipAuth) {
-    const token = await getFreshIdToken(false);
+    const token = await getFreshIdToken(forceTokenRefresh);
     if (!token) {
       throw new ApiError(
         401,
@@ -87,9 +87,8 @@ export async function apiRequest<T>(
     bodyPayload = JSON.stringify(options.body);
   }
 
-  let response: Response;
   try {
-    response = await fetch(buildUrl(path, options?.query), {
+    return await fetch(url, {
       method: options?.method ?? 'GET',
       headers,
       body: bodyPayload,
@@ -102,6 +101,25 @@ export async function apiRequest<T>(
         ? `Falha de comunicação com o servidor: ${err.message}`
         : 'Não foi possível conectar ao servidor da API.',
     );
+  }
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options?: {
+    method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+    query?: Record<string, string | number | boolean | undefined | null>;
+    body?: unknown;
+    formData?: FormData;
+    context?: ApiContextHeaders;
+    skipAuth?: boolean;
+  },
+): Promise<T> {
+  const url = buildUrl(path, options?.query);
+  let response = await performFetch(url, options, false);
+
+  if (response.status === 401 && !options?.skipAuth) {
+    response = await performFetch(url, options, true);
   }
 
   if (response.status === 204) {

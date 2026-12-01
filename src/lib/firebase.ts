@@ -122,6 +122,7 @@ export async function registerWithEmailPassword(
   const cred = await createUserWithEmailAndPassword(auth, email, password);
   if (fullName && fullName.trim().length >= 2) {
     await updateProfile(cred.user, { displayName: fullName.trim() }).catch(() => undefined);
+    await cred.user.getIdToken(true).catch(() => undefined);
   }
   await sendEmailVerification(cred.user).catch(() => undefined);
   return cred.user;
@@ -131,6 +132,17 @@ export async function sendVerificationEmailToCurrentUser(): Promise<boolean> {
   if (!firebaseAuth?.currentUser) return false;
   await sendEmailVerification(firebaseAuth.currentUser);
   return true;
+}
+
+export async function reloadCurrentFirebaseUser(): Promise<User | null> {
+  if (!firebaseAuth?.currentUser) return null;
+  await firebaseAuth.currentUser.reload();
+  await firebaseAuth.currentUser.getIdToken(true);
+  return firebaseAuth.currentUser;
+}
+
+export function isCurrentFirebaseEmailVerified(): boolean {
+  return firebaseAuth?.currentUser ? firebaseAuth.currentUser.emailVerified : true;
 }
 
 export async function loginWithGooglePopup(): Promise<User> {
@@ -151,11 +163,14 @@ export async function getFreshIdToken(forceRefresh = false): Promise<string | nu
   return firebaseAuth.currentUser.getIdToken(forceRefresh);
 }
 
+export function getFirebaseErrorCode(error: unknown): string {
+  return typeof error === 'object' && error !== null && 'code' in error
+    ? String((error as { code?: string }).code)
+    : '';
+}
+
 export function translateFirebaseAuthError(error: unknown): string {
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? String((error as { code?: string }).code)
-      : '';
+  const code = getFirebaseErrorCode(error);
 
   switch (code) {
     case 'auth/invalid-credential':

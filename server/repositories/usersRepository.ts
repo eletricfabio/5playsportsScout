@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import { getBootstrapAdminEmails } from '../config/env.ts';
 import { dbQuery, withTransaction } from '../db/pool.ts';
 import type { RbacRole, UserMembership } from '../types/domain.ts';
+import { ForbiddenError } from '../utils/errors.ts';
 
 export interface DbUser {
   id: string;
@@ -369,47 +370,99 @@ export async function upsertAndLinkFirebaseUser(input: {
   fullName?: string | null;
   emailVerified: boolean;
 }): Promise<DbUser> {
-  const existingByUid = await findUserByFirebaseUid(input.firebaseUid);
-  if (existingByUid) {
-    return existingByUid;
-  }
-
   const normalizedEmail = input.email.trim().toLowerCase();
   const displayName =
     input.fullName && input.fullName.trim().length >= 2
       ? input.fullName.trim()
       : normalizedEmail.split('@')[0] || 'Usuário 5Play';
 
-  if (input.emailVerified) {
-    const existingByEmail = await findUserByEmail(normalizedEmail);
-    if (existingByEmail) {
-      const updated = await dbQuery<UserRow>(
+  const existingByUid = await findUserByFirebaseUid(input.firebaseUid);
+  if (existingByUid) {
+    if (
+      input.fullName &&
+      input.fullName.trim().length >= 2 &&
+      existingByUid.fullName === normalizedEmail.split('@')[0]
+    ) {
+      const refreshed = await dbQuery<UserRow>(
         `
         UPDATE public.users
-        SET firebase_uid = $1,
-            full_name = CASE WHEN length(btrim(full_name)) < 2 THEN $2 ELSE full_name END
-        WHERE id = $3
+        SET full_name = $1
+        WHERE id = $2
         RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
                   is_active, last_login_at, created_at, updated_at
         `,
-        [input.firebaseUid, displayName, existingByEmail.id],
+        [displayName, existingByUid.id],
       );
-      return mapUserRow(updated.rows[0]);
+      if (refreshed.rows[0]) {
+        return mapUserRow(refreshed.rows[0]);
+      }
     }
+    return existingByUid;
   }
 
-  const inserted = await dbQuery<UserRow>(
-    `
-    INSERT INTO public.users (firebase_uid, email, full_name, is_active)
-    VALUES ($1, $2, $3, TRUE)
-    ON CONFLICT (firebase_uid) DO UPDATE
-      SET last_login_at = NOW()
-    RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
-              is_active, last_login_at, created_at, updated_at
-    `,
-    [input.firebaseUid, normalizedEmail, displayName],
-  );
-  return mapUserRow(inserted.rows[0]);
+  const existingByEmail = await findUserByEmail(normalizedEmail);
+  if (existingByEmail) {
+    if (!input.emailVerified) {
+      throw new ForbiddenError(
+        'Este e-mail já possui uma conta vinculada. Entre com Google ou confirme a propriedade do e-mail.',
+        'EMAIL_ACCOUNT_CONFLICT',
+      );
+    }
+
+    const updated = await dbQuery<UserRow>(
+      `
+      UPDATE public.users
+      SET firebase_uid = $1,
+          full_name = CASE WHEN length(btrim(full_name)) < 2 THEN $2 ELSE full_name END
+      WHERE id = $3
+      RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+                is_active, last_login_at, created_at, updated_at
+      `,
+      [input.firebaseUid, displayName, existingByEmail.id],
+    );
+    return mapUserRow(updated.rows[0]);
+  }
+
+  try {
+    const inserted = await dbQuery<UserRow>(
+      `
+      INSERT INTO public.users (firebase_uid, email, full_name, is_active)
+      VALUES ($1, $2, $3, TRUE)
+      ON CONFLICT (firebase_uid) DO UPDATE
+        SET last_login_at = NOW()
+      RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+                is_active, last_login_at, created_at, updated_at
+      `,
+      [input.firebaseUid, normalizedEmail, displayName],
+    );
+    return mapUserRow(inserted.rows[0]);
+  } catch (err) {
+    const pgCode =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: string }).code)
+        : '';
+    if (pgCode === '23505') {
+      const racedByUid = await findUserByFirebaseUid(input.firebaseUid);
+      if (racedByUid) return racedByUid;
+      const racedByEmail = await findUserByEmail(normalizedEmail);
+      if (racedByEmail && input.emailVerified) {
+        const linked = await dbQuery<UserRow>(
+          `
+          UPDATE public.users
+          SET firebase_uid = $1
+          WHERE id = $2
+          RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+                    is_active, last_login_at, created_at, updated_at
+          `,
+          [input.firebaseUid, racedByEmail.id],
+        );
+        if (linked.rows[0]) {
+          return mapUserRow(linked.rows[0]);
+        }
+      }
+    }
+    throw err;
+  }
 }
 
 export async function claimPendingInvitationsForUser(input: {
@@ -512,14 +565,17 @@ export async function grantBootstrapAdminMembershipsIfEligible(input: {
     );
 
     if (clubs.rows.length === 0) {
-      const createdClub = await client.query<{ id: string }>(
+      await client.query(
         `
         INSERT INTO public.clubs (name, short_code, country)
         VALUES ('5Play Sports FC', '5PLAY', 'Brasil')
-        RETURNING id
+        ON CONFLICT (short_code) DO NOTHING
         `,
       );
-      clubs.rows.push(createdClub.rows[0]);
+      const seededClubs = await client.query<{ id: string }>(
+        `SELECT id FROM public.clubs WHERE is_active = TRUE ORDER BY created_at ASC`,
+      );
+      clubs.rows.push(...seededClubs.rows);
     }
 
     for (const club of clubs.rows) {

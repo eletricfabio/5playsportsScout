@@ -1,4 +1,4 @@
-import { Queue } from 'bullmq';
+import type { Queue } from 'bullmq';
 import { getBullMqConnectionOptions } from '../cache/redis.ts';
 import type { ImportType } from '../types/domain.ts';
 
@@ -25,9 +25,10 @@ export interface KpiRecalculationJobData {
 let importQueue: Queue<SpreadsheetImportJobData> | null = null;
 let kpiQueue: Queue<KpiRecalculationJobData> | null = null;
 
-export function getSpreadsheetImportQueue(): Queue<SpreadsheetImportJobData> {
+export async function getSpreadsheetImportQueue(): Promise<Queue<SpreadsheetImportJobData>> {
   if (!importQueue) {
-    const created = new Queue<SpreadsheetImportJobData>(SPREADSHEET_IMPORT_QUEUE, {
+    const { Queue: BullQueue } = await import('bullmq');
+    const created = new BullQueue<SpreadsheetImportJobData>(SPREADSHEET_IMPORT_QUEUE, {
       connection: getBullMqConnectionOptions(),
       defaultJobOptions: {
         attempts: 3,
@@ -47,9 +48,10 @@ export function getSpreadsheetImportQueue(): Queue<SpreadsheetImportJobData> {
   return importQueue;
 }
 
-export function getKpiRecalculationQueue(): Queue<KpiRecalculationJobData> {
+export async function getKpiRecalculationQueue(): Promise<Queue<KpiRecalculationJobData>> {
   if (!kpiQueue) {
-    const created = new Queue<KpiRecalculationJobData>(KPI_RECALCULATION_QUEUE, {
+    const { Queue: BullQueue } = await import('bullmq');
+    const created = new BullQueue<KpiRecalculationJobData>(KPI_RECALCULATION_QUEUE, {
       connection: getBullMqConnectionOptions(),
       defaultJobOptions: {
         attempts: 3,
@@ -72,7 +74,7 @@ export function getKpiRecalculationQueue(): Queue<KpiRecalculationJobData> {
 export async function enqueueSpreadsheetImportJob(
   data: SpreadsheetImportJobData,
 ): Promise<string> {
-  const queue = getSpreadsheetImportQueue();
+  const queue = await getSpreadsheetImportQueue();
   const job = await queue.add(`import:${data.importType}:${data.batchId}`, data, {
     jobId: data.batchId,
   });
@@ -82,7 +84,7 @@ export async function enqueueSpreadsheetImportJob(
 export async function enqueueKpiRecalculationJob(
   data: KpiRecalculationJobData,
 ): Promise<string> {
-  const queue = getKpiRecalculationQueue();
+  const queue = await getKpiRecalculationQueue();
   const job = await queue.add(`recalc:${data.clubId}`, data);
   return job.id ?? `${data.clubId}:${Date.now()}`;
 }
