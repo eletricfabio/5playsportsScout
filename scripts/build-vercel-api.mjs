@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import esbuild from 'esbuild';
 
-const outFile = path.resolve(process.cwd(), 'api', '_handler.cjs');
+const outFile = path.resolve(process.cwd(), 'api', 'index.js');
 fs.mkdirSync(path.dirname(outFile), { recursive: true });
 
 await esbuild.build({
@@ -10,10 +10,10 @@ await esbuild.build({
   bundle: true,
   platform: 'node',
   target: 'node20',
-  format: 'cjs',
+  format: 'esm',
   packages: 'external',
   outfile: outFile,
   logLevel: 'info',
 });
 
-console.log('[build-vercel-api] Generated', outFile);
+console.log('[build-vercel-api] Generated ESM serverless bundle at', outFile);

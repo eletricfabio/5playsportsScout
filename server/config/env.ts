@@ -1,62 +1,84 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
+const emptyToUndefined = (val: unknown) => {
+  if (typeof val === 'string' && val.trim() === '') {
+    return undefined;
+  }
+  return val;
+};
+
+const optionalString = (fallback = '') =>
+  z.preprocess(emptyToUndefined, z.string().optional().default(fallback));
+
+const optionalInt = (min: number, max: number, fallback: number) =>
+  z.preprocess(emptyToUndefined, z.coerce.number().int().min(min).max(max).default(fallback));
+
 const booleanFromEnv = z
   .string()
   .optional()
   .transform((val) => val === 'true' || val === '1');
 
 const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-  APP_URL: z.string().optional().default(''),
-  API_CORS_ORIGINS: z.string().optional().default(''),
+  NODE_ENV: z.preprocess(
+    emptyToUndefined,
+    z.enum(['development', 'test', 'production']).catch('production').default('development'),
+  ),
+  PORT: optionalInt(1, 65535, 3000),
+  APP_URL: optionalString(''),
+  API_CORS_ORIGINS: optionalString(''),
   TRUST_PROXY: booleanFromEnv,
 
   // PostgreSQL
-  DATABASE_URL: z.string().optional(),
-  POSTGRES_HOST: z.string().default('localhost'),
-  POSTGRES_PORT: z.coerce.number().int().default(5432),
-  POSTGRES_DB: z.string().default('fiveplay_scout'),
-  POSTGRES_USER: z.string().default('fiveplay_app'),
-  POSTGRES_PASSWORD: z.string().optional().default(''),
-  POSTGRES_SSL_MODE: z.enum(['disable', 'require', 'verify-full']).default('disable'),
-  DB_POOL_MIN: z.coerce.number().int().min(0).default(2),
-  DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(20),
+  DATABASE_URL: z.preprocess(emptyToUndefined, z.string().optional()),
+  POSTGRES_HOST: optionalString('localhost'),
+  POSTGRES_PORT: optionalInt(1, 65535, 5432),
+  POSTGRES_DB: optionalString('fiveplay_scout'),
+  POSTGRES_USER: optionalString('fiveplay_app'),
+  POSTGRES_PASSWORD: optionalString(''),
+  POSTGRES_SSL_MODE: z.preprocess(
+    emptyToUndefined,
+    z.enum(['disable', 'require', 'verify-full']).catch('require').default('disable'),
+  ),
+  DB_POOL_MIN: optionalInt(0, 50, 2),
+  DB_POOL_MAX: optionalInt(1, 100, 20),
 
   // Redis (Local / Upstash TLS)
-  REDIS_URL: z.string().optional(),
-  UPSTASH_REDIS_URL: z.string().optional(),
-  REDIS_HOST: z.string().default('localhost'),
-  REDIS_PORT: z.coerce.number().int().default(6379),
-  REDIS_PASSWORD: z.string().optional().default(''),
-  REDIS_DB: z.coerce.number().int().min(0).max(15).default(0),
+  REDIS_URL: z.preprocess(emptyToUndefined, z.string().optional()),
+  UPSTASH_REDIS_URL: z.preprocess(emptyToUndefined, z.string().optional()),
+  REDIS_HOST: optionalString('localhost'),
+  REDIS_PORT: optionalInt(1, 65535, 6379),
+  REDIS_PASSWORD: optionalString(''),
+  REDIS_DB: optionalInt(0, 15, 0),
   REDIS_TLS_ENABLED: booleanFromEnv,
 
   // Firebase Admin
-  FIREBASE_PROJECT_ID: z.string().optional().default(''),
-  VITE_FIREBASE_PROJECT_ID: z.string().optional().default(''),
-  FIREBASE_CLIENT_EMAIL: z.string().optional().default(''),
-  FIREBASE_PRIVATE_KEY: z.string().optional().default(''),
+  FIREBASE_PROJECT_ID: optionalString(''),
+  VITE_FIREBASE_PROJECT_ID: optionalString(''),
+  FIREBASE_CLIENT_EMAIL: optionalString(''),
+  FIREBASE_PRIVATE_KEY: optionalString(''),
   FIREBASE_CHECK_REVOKED_TOKENS: z
     .string()
     .optional()
     .transform((val) => (val === undefined ? true : val !== 'false' && val !== '0')),
-  BOOTSTRAP_ADMIN_EMAILS: z.string().optional().default(''),
+  BOOTSTRAP_ADMIN_EMAILS: optionalString(''),
 
   // Storage & LGPD
-  STORAGE_PROVIDER: z.enum(['gcs', 's3']).default('gcs'),
-  STORAGE_BUCKET_PRIVATE: z.string().default('5play-scout-private-docs'),
-  STORAGE_SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(30).max(900).default(120),
-  LGPD_CPF_ENCRYPTION_KEY: z.string().optional().default(''),
-  LGPD_CPF_HMAC_KEY: z.string().optional().default(''),
+  STORAGE_PROVIDER: z.preprocess(
+    emptyToUndefined,
+    z.enum(['gcs', 's3']).catch('gcs').default('gcs'),
+  ),
+  STORAGE_BUCKET_PRIVATE: optionalString('5play-scout-private-docs'),
+  STORAGE_SIGNED_URL_TTL_SECONDS: optionalInt(30, 900, 120),
+  LGPD_CPF_ENCRYPTION_KEY: optionalString(''),
+  LGPD_CPF_HMAC_KEY: optionalString(''),
 
   // Workers & Rate Limit
-  BULLMQ_IMPORT_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(2),
-  BULLMQ_KPI_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
+  BULLMQ_IMPORT_CONCURRENCY: optionalInt(1, 20, 2),
+  BULLMQ_KPI_CONCURRENCY: optionalInt(1, 32, 4),
   ENABLE_EMBEDDED_WORKERS: booleanFromEnv,
-  RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(60000),
-  RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().min(10).default(120),
+  RATE_LIMIT_WINDOW_MS: optionalInt(1000, 3600000, 60000),
+  RATE_LIMIT_MAX_REQUESTS: optionalInt(10, 10000, 120),
 });
 
 const parsed = envSchema.safeParse(process.env);
