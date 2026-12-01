@@ -5,7 +5,10 @@ import {
   Eye,
   EyeOff,
   LogOut,
+  MailCheck,
+  Plus,
 } from 'lucide-react';
+import { ApiError, apiRequest } from '../lib/apiClient';
 import {
   firebaseInitError,
   isFirebaseConfigured,
@@ -13,6 +16,8 @@ import {
   loginWithGooglePopup,
   logoutFirebase,
   missingFirebaseVars,
+  registerWithEmailPassword,
+  sendVerificationEmailToCurrentUser,
   translateFirebaseAuthError,
 } from '../lib/firebase';
 import { ROLE_LABELS } from '../lib/formatters';
@@ -25,6 +30,7 @@ import { ErrorAlertCard } from './StateFeedback';
 
 export function AuthClubGate({
   firebaseEmail,
+  firebaseEmailVerified = true,
   authUser,
   clubs,
   selectedClubId,
@@ -38,6 +44,7 @@ export function AuthClubGate({
   onEnterWorkspace,
 }: {
   firebaseEmail: string | null;
+  firebaseEmailVerified?: boolean;
   authUser: AuthenticatedUser | null;
   clubs: ClubSummary[];
   selectedClubId: string | null;
@@ -50,15 +57,29 @@ export function AuthClubGate({
   onSelectCategory: (categoryId: string | null) => void;
   onEnterWorkspace: () => void;
 }) {
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submittingMethod, setSubmittingMethod] = useState<'email' | 'google' | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
+  // Onboarding: create club as director when user has 0 active memberships
+  const [showCreateClub, setShowCreateClub] = useState(false);
+  const [clubName, setClubName] = useState('');
+  const [clubShortCode, setClubShortCode] = useState('');
+  const [clubCity, setClubCity] = useState('');
+  const [clubStateUf, setClubStateUf] = useState('');
+  const [creatingClub, setCreatingClub] = useState(false);
+  const [createClubError, setCreateClubError] = useState<unknown>(null);
+
+  const [verificationSent, setVerificationSent] = useState(false);
+  const [sendingVerification, setSendingVerification] = useState(false);
+
   const isAuthenticating = submittingMethod !== null;
 
-  async function handleLoginSubmit(e: FormEvent) {
+  async function handleEmailSubmit(e: FormEvent) {
     e.preventDefault();
     if (isAuthenticating) return;
     setFormError(null);
@@ -66,9 +87,18 @@ export function AuthClubGate({
       setFormError('Informe o e-mail institucional e a senha.');
       return;
     }
+    if (authMode === 'register' && password.length < 6) {
+      setFormError('A senha deve possuir no mínimo 6 caracteres.');
+      return;
+    }
+
     setSubmittingMethod('email');
     try {
-      await loginWithEmailPassword(email.trim(), password);
+      if (authMode === 'register') {
+        await registerWithEmailPassword(email.trim(), password, fullName.trim() || undefined);
+      } else {
+        await loginWithEmailPassword(email.trim(), password);
+      }
       onAuthenticated();
     } catch (err) {
       setFormError(translateFirebaseAuthError(err));
@@ -91,10 +121,54 @@ export function AuthClubGate({
     }
   }
 
+  async function handleCreateClub(e: FormEvent) {
+    e.preventDefault();
+    if (creatingClub) return;
+    setCreatingClub(true);
+    setCreateClubError(null);
+    try {
+      await apiRequest<{ data: ClubSummary }>('/onboarding/clubs', {
+        method: 'POST',
+        body: {
+          name: clubName.trim(),
+          shortCode: clubShortCode.trim().toUpperCase(),
+          country: 'Brasil',
+          city: clubCity.trim() || null,
+          stateUf: clubStateUf.trim().toUpperCase() || null,
+        },
+      });
+      setClubName('');
+      setClubShortCode('');
+      setClubCity('');
+      setClubStateUf('');
+      setShowCreateClub(false);
+      onAuthenticated();
+    } catch (err) {
+      setCreateClubError(err);
+    } finally {
+      setCreatingClub(false);
+    }
+  }
+
+  async function handleResendVerification() {
+    if (sendingVerification) return;
+    setSendingVerification(true);
+    try {
+      await sendVerificationEmailToCurrentUser();
+      setVerificationSent(true);
+    } finally {
+      setSendingVerification(false);
+    }
+  }
+
   const activeClubMemberships =
     authUser && selectedClubId
       ? authUser.memberships.filter((m) => m.clubId === selectedClubId && m.isActive)
       : [];
+
+  const isBackendUnavailable =
+    authError instanceof ApiError &&
+    (authError.status === 404 || authError.status === 503 || authError.status === 0);
 
   return (
     <div className="min-h-screen bg-canvas-bg">
@@ -131,274 +205,466 @@ export function AuthClubGate({
 
       <main className="mx-auto max-w-xl px-4 py-10 sm:px-6">
         <section className="rounded-md border border-border-subtle bg-card-surface p-6">
-            {!isFirebaseConfigured || firebaseInitError ? (
-              <div className="space-y-4">
-                <h2 className="font-display text-lg font-bold text-on-card-surface">
-                  Configuração do Firebase Authentication Pendente
-                </h2>
-                <p className="text-sm text-text-secondary">
-                  {firebaseInitError
-                    ? 'As variáveis do Firebase foram informadas, mas ocorreu um erro ao inicializar o SDK:'
-                    : 'Para autenticar usuários reais em produção sem dados mockados, defina as chaves públicas do Firebase Web SDK no ambiente (Vite / Vercel) antes do build:'}
-                </p>
-                {firebaseInitError ? (
-                  <div className="rounded border border-danger/30 bg-danger-bg p-4 font-mono text-xs text-danger">
-                    {firebaseInitError}
-                  </div>
-                ) : (
-                  <div className="rounded border border-border-subtle bg-surface-subtle p-4 font-mono text-xs text-on-surface-subtle">
-                    {missingFirebaseVars.map((v) => (
-                      <div key={v}>{v}=...</div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ) : !firebaseEmail ? (
-              <form onSubmit={handleLoginSubmit} className="space-y-5">
+          {!isFirebaseConfigured || firebaseInitError ? (
+            <div className="space-y-4">
+              <h2 className="font-display text-lg font-bold text-on-card-surface">
+                Configuração do Firebase Authentication Pendente
+              </h2>
+              <p className="text-sm text-text-secondary">
+                {firebaseInitError
+                  ? 'As variáveis do Firebase foram informadas, mas ocorreu um erro ao inicializar o SDK:'
+                  : 'Para autenticar usuários reais em produção sem dados mockados, defina as chaves públicas do Firebase Web SDK no ambiente (Vite / Vercel) antes do build:'}
+              </p>
+              {firebaseInitError ? (
+                <div className="rounded border border-danger/30 bg-danger-bg p-4 font-mono text-xs text-danger">
+                  {firebaseInitError}
+                </div>
+              ) : (
+                <div className="rounded border border-border-subtle bg-surface-subtle p-4 font-mono text-xs text-on-surface-subtle">
+                  {missingFirebaseVars.map((v) => (
+                    <div key={v}>{v}=...</div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : !firebaseEmail ? (
+            <form onSubmit={handleEmailSubmit} className="space-y-5">
+              <div className="flex items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-lg font-bold text-on-card-surface">
-                    Entrar na Plataforma
+                    {authMode === 'login' ? 'Entrar na Plataforma' : 'Criar Conta de Acesso'}
                   </h2>
                   <p className="mt-1 text-sm text-text-secondary">
-                    Utilize seu e-mail corporativo cadastrado no clube.
+                    {authMode === 'login'
+                      ? 'Utilize seu e-mail corporativo cadastrado no clube.'
+                      : 'Cadastre seu acesso com e-mail e senha para receber convites do clube.'}
                   </p>
                 </div>
+                <div className="inline-flex rounded border border-border-subtle bg-surface-subtle p-0.5 text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('login');
+                      setFormError(null);
+                    }}
+                    className={`rounded px-2.5 py-1 transition ${
+                      authMode === 'login'
+                        ? 'bg-header-dark text-white'
+                        : 'text-text-secondary hover:text-on-card-surface'
+                    }`}
+                  >
+                    Entrar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('register');
+                      setFormError(null);
+                    }}
+                    className={`rounded px-2.5 py-1 transition ${
+                      authMode === 'register'
+                        ? 'bg-header-dark text-white'
+                        : 'text-text-secondary hover:text-on-card-surface'
+                    }`}
+                  >
+                    Criar Conta
+                  </button>
+                </div>
+              </div>
 
-                {formError && (
-                  <div className="rounded border border-danger/30 bg-danger-bg px-3.5 py-2.5 text-sm text-danger">
-                    {formError}
-                  </div>
-                )}
+              {formError && (
+                <div className="rounded border border-danger/30 bg-danger-bg px-3.5 py-2.5 text-sm text-danger">
+                  {formError}
+                </div>
+              )}
 
+              {authMode === 'register' && (
                 <div>
                   <label
-                    htmlFor="login-email"
+                    htmlFor="register-fullname"
                     className="block text-xs font-bold uppercase tracking-wide text-text-secondary"
                   >
-                    E-mail
+                    Nome Completo
                   </label>
                   <input
-                    id="login-email"
-                    type="email"
-                    autoComplete="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="analista@clube.com.br"
+                    id="register-fullname"
+                    type="text"
+                    autoComplete="name"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Seu nome completo"
                     className="mt-1.5 w-full rounded border border-border-strong bg-card-surface px-3 py-2 text-sm text-on-card-surface focus:border-header-dark focus:outline-none"
                   />
                 </div>
+              )}
 
-                <div>
-                  <label
-                    htmlFor="login-password"
-                    className="block text-xs font-bold uppercase tracking-wide text-text-secondary"
+              <div>
+                <label
+                  htmlFor="login-email"
+                  className="block text-xs font-bold uppercase tracking-wide text-text-secondary"
+                >
+                  E-mail
+                </label>
+                <input
+                  id="login-email"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="analista@clube.com.br"
+                  className="mt-1.5 w-full rounded border border-border-strong bg-card-surface px-3 py-2 text-sm text-on-card-surface focus:border-header-dark focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="login-password"
+                  className="block text-xs font-bold uppercase tracking-wide text-text-secondary"
+                >
+                  Senha
+                </label>
+                <div className="relative mt-1.5">
+                  <input
+                    id="login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
+                    required
+                    minLength={authMode === 'register' ? 6 : undefined}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={
+                      authMode === 'register' ? 'Mínimo 6 caracteres' : 'Sua senha de acesso'
+                    }
+                    className="w-full rounded border border-border-strong bg-card-surface px-3 py-2 pr-10 text-sm text-on-card-surface focus:border-header-dark focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                    className="absolute inset-y-0 right-0 flex items-center px-3 text-text-muted hover:text-on-card-surface"
                   >
-                    Senha
-                  </label>
-                  <div className="relative mt-1.5">
-                    <input
-                      id="login-password"
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete="current-password"
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Sua senha de acesso"
-                      className="w-full rounded border border-border-strong bg-card-surface px-3 py-2 pr-10 text-sm text-on-card-surface focus:border-header-dark focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((prev) => !prev)}
-                      aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-                      className="absolute inset-y-0 right-0 flex items-center px-3 text-text-muted hover:text-on-card-surface"
-                    >
-                      {showPassword ? (
-                        <EyeOff className="h-4 w-4" />
-                      ) : (
-                        <Eye className="h-4 w-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isAuthenticating}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded bg-header-dark px-4 py-2.5 text-sm font-bold text-on-header-dark hover:bg-gray-800 disabled:opacity-60"
-                >
-                  {submittingMethod === 'email'
-                    ? 'Validando credenciais...'
-                    : 'Autenticar e Selecionar Clube'}
-                  <ChevronRight className="h-4 w-4 text-gold-accent" />
-                </button>
-
-                <div className="relative flex items-center py-1">
-                  <div className="flex-grow border-t border-border-subtle" />
-                  <span className="mx-3 shrink-0 text-xs font-bold uppercase tracking-wider text-text-muted">
-                    ou
-                  </span>
-                  <div className="flex-grow border-t border-border-subtle" />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => void handleGoogleLogin()}
-                  disabled={isAuthenticating}
-                  className="inline-flex w-full items-center justify-center gap-2.5 rounded border border-border-strong bg-card-surface px-4 py-2.5 text-sm font-bold text-on-card-surface transition hover:bg-surface-subtle disabled:opacity-60"
-                >
-                  {submittingMethod === 'google' ? (
-                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-border-strong border-t-header-dark" />
-                  ) : (
-                    <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                      <path
-                        fill="#4285F4"
-                        d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
-                      />
-                      <path
-                        fill="#34A853"
-                        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
-                      />
-                      <path
-                        fill="#FBBC05"
-                        d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
-                      />
-                      <path
-                        fill="#EA4335"
-                        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
-                      />
-                    </svg>
-                  )}
-                  {submittingMethod === 'google'
-                    ? 'Conectando com Google...'
-                    : 'Entrar com Google'}
-                </button>
-              </form>
-            ) : (
-              <div className="space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-4">
-                  <div>
-                    <span className="text-xs font-bold uppercase tracking-wide text-success">
-                      Sessão Firebase Verificada
-                    </span>
-                    <h2 className="font-display text-lg font-bold text-on-card-surface">
-                      {authUser ? authUser.fullName : firebaseEmail}
-                    </h2>
-                    {authUser?.professionalRegister && (
-                      <p className="text-xs text-text-muted">
-                        Registro: {authUser.professionalRegister}
-                      </p>
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
                     )}
-                  </div>
+                  </button>
                 </div>
+              </div>
 
-                {Boolean(authError) && <ErrorAlertCard error={authError} onRetry={onAuthenticated} />}
+              <button
+                type="submit"
+                disabled={isAuthenticating}
+                className="inline-flex w-full items-center justify-center gap-2 rounded bg-header-dark px-4 py-2.5 text-sm font-bold text-on-header-dark hover:bg-gray-800 disabled:opacity-60"
+              >
+                {submittingMethod === 'email'
+                  ? authMode === 'register'
+                    ? 'Criando conta...'
+                    : 'Validando credenciais...'
+                  : authMode === 'register'
+                    ? 'Criar Conta e Acessar Clube'
+                    : 'Autenticar e Selecionar Clube'}
+                <ChevronRight className="h-4 w-4 text-gold-accent" />
+              </button>
 
-                {loadingSession ? (
-                  <div className="space-y-3 py-4">
-                    <div className="h-10 w-full rounded bg-surface-subtle" />
-                    <div className="h-10 w-full rounded bg-surface-subtle" />
-                  </div>
-                ) : clubs.length === 0 ? (
+              <div className="relative flex items-center py-1">
+                <div className="flex-grow border-t border-border-subtle" />
+                <span className="mx-3 shrink-0 text-xs font-bold uppercase tracking-wider text-text-muted">
+                  ou
+                </span>
+                <div className="flex-grow border-t border-border-subtle" />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void handleGoogleLogin()}
+                disabled={isAuthenticating}
+                className="inline-flex w-full items-center justify-center gap-2.5 rounded border border-border-strong bg-card-surface px-4 py-2.5 text-sm font-bold text-on-card-surface transition hover:bg-surface-subtle disabled:opacity-60"
+              >
+                {submittingMethod === 'google' ? (
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-border-strong border-t-header-dark" />
+                ) : (
+                  <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                    />
+                  </svg>
+                )}
+                {submittingMethod === 'google'
+                  ? 'Conectando com Google...'
+                  : 'Entrar com Google'}
+              </button>
+            </form>
+          ) : (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-4">
+                <div>
+                  <span className="text-xs font-bold uppercase tracking-wide text-success">
+                    Sessão Firebase Verificada
+                  </span>
+                  <h2 className="font-display text-lg font-bold text-on-card-surface">
+                    {authUser ? authUser.fullName : firebaseEmail}
+                  </h2>
+                  {authUser?.professionalRegister && (
+                    <p className="text-xs text-text-muted">
+                      Registro: {authUser.professionalRegister}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {Boolean(authError) && <ErrorAlertCard error={authError} onRetry={onAuthenticated} />}
+
+              {loadingSession ? (
+                <div className="space-y-3 py-4">
+                  <div className="h-10 w-full rounded bg-surface-subtle" />
+                  <div className="h-10 w-full rounded bg-surface-subtle" />
+                </div>
+              ) : isBackendUnavailable ? (
+                <div className="rounded border border-border-strong bg-surface-subtle p-4 text-sm text-text-secondary">
+                  A API <span className="font-mono">/api/v1</span> não respondeu corretamente para
+                  carregar seu perfil e vínculos no PostgreSQL. Verifique se as rotas serverless{' '}
+                  <span className="font-mono">/api/*</span> e a variável{' '}
+                  <span className="font-mono">DATABASE_URL</span> estão ativas e clique em{' '}
+                  <strong>Tentar novamente</strong>.
+                </div>
+              ) : clubs.length === 0 ? (
+                <div className="space-y-4">
+                  {!firebaseEmailVerified && (
+                    <div className="rounded border border-warning/40 bg-warning-bg p-3.5 text-xs text-on-warning-bg">
+                      <p className="font-bold">E-mail aguardando verificação</p>
+                      <p className="mt-1">
+                        Para vincular automaticamente convites feitos pela diretoria para{' '}
+                        <span className="font-mono">{firebaseEmail}</span>, entre com o{' '}
+                        <strong>Google</strong> ou confirme seu e-mail pelo link enviado.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={sendingVerification || verificationSent}
+                        onClick={() => void handleResendVerification()}
+                        className="mt-2 inline-flex items-center gap-1.5 rounded border border-border-strong bg-card-surface px-2.5 py-1 font-bold text-on-card-surface hover:bg-surface-subtle disabled:opacity-60"
+                      >
+                        <MailCheck className="h-3.5 w-3.5" />
+                        {verificationSent
+                          ? 'E-mail de verificação enviado!'
+                          : sendingVerification
+                            ? 'Enviando...'
+                            : 'Reenviar e-mail de verificação'}
+                      </button>
+                    </div>
+                  )}
+
                   <div className="rounded border border-border-strong bg-surface-subtle p-4 text-sm text-text-secondary">
                     Nenhum vínculo ativo (<span className="font-mono">user_club_memberships</span>)
-                    encontrado para este usuário no PostgreSQL. Solicite à diretoria técnica a
-                    liberação do seu acesso ao clube.
+                    encontrado para <span className="font-mono">{firebaseEmail}</span> no
+                    PostgreSQL. Caso faça parte de um clube já existente, solicite à diretoria
+                    técnica que libere o seu e-mail em <strong>Liberar Acessos</strong>.
                   </div>
-                ) : (
-                  <div className="space-y-4">
-                    <div>
-                      <label className="block text-xs font-bold uppercase tracking-wide text-text-secondary">
-                        1. Selecione o Clube
-                      </label>
-                      <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                        {clubs.map((club) => {
-                          const isSelected = club.id === selectedClubId;
-                          return (
-                            <button
-                              key={club.id}
-                              type="button"
-                              onClick={() => onSelectClub(club.id)}
-                              className={`flex items-center justify-between rounded-md border p-3 text-left transition ${
-                                isSelected
-                                  ? 'border-header-dark bg-gold-soft/45'
-                                  : 'border-border-subtle bg-card-surface hover:bg-surface-subtle'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2.5">
-                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-header-dark font-display text-xs font-bold text-gold-accent">
-                                  {club.shortCode}
-                                </div>
-                                <div>
-                                  <p className="text-sm font-bold text-on-card-surface">
-                                    {club.name}
-                                  </p>
-                                  <p className="text-xs text-text-muted">
-                                    {[club.city, club.stateUf, club.country]
-                                      .filter(Boolean)
-                                      .join(' · ')}
-                                  </p>
-                                </div>
-                              </div>
-                              <Building2 className="h-4 w-4 shrink-0 text-text-muted" />
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
 
-                    {selectedClubId && (
-                      <div>
-                        <label
-                          htmlFor="gate-category"
-                          className="block text-xs font-bold uppercase tracking-wide text-text-secondary"
-                        >
-                          2. Escopo de Categoria (opcional)
-                        </label>
-                        <select
-                          id="gate-category"
-                          value={selectedCategoryId ?? ''}
-                          onChange={(e) => onSelectCategory(e.target.value || null)}
-                          className="mt-1.5 w-full rounded border border-border-strong bg-card-surface px-3 py-2 text-sm text-on-card-surface focus:border-header-dark focus:outline-none"
-                        >
-                          <option value="">Todas as categorias autorizadas</option>
-                          {categories.map((cat) => (
-                            <option key={cat.id} value={cat.id}>
-                              {cat.name} · Temporada {cat.seasonLabel}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-
-                    {activeClubMemberships.length > 0 && (
-                      <div className="rounded border border-border-subtle bg-surface-subtle px-3.5 py-2.5 text-xs text-text-secondary">
-                        <span className="font-bold text-on-card-surface">Perfis ativos: </span>
-                        {activeClubMemberships
-                          .map(
-                            (m) =>
-                              `${ROLE_LABELS[m.role]}${
-                                m.categoryName ? ` (${m.categoryName})` : ' (Geral)'
-                              }`,
-                          )
-                          .join(' · ')}
-                      </div>
-                    )}
-
+                  {!showCreateClub ? (
                     <button
                       type="button"
-                      disabled={!selectedClubId}
-                      onClick={onEnterWorkspace}
-                      className="inline-flex w-full items-center justify-center gap-2 rounded bg-header-dark px-4 py-2.5 text-sm font-bold text-on-header-dark hover:bg-gray-800 disabled:opacity-50"
+                      onClick={() => setShowCreateClub(true)}
+                      className="inline-flex w-full items-center justify-center gap-2 rounded border border-border-strong bg-card-surface px-4 py-2.5 text-sm font-bold text-on-card-surface hover:bg-surface-subtle"
                     >
-                      Acessar Painel Power BI
-                      <ChevronRight className="h-4 w-4 text-gold-accent" />
+                      <Plus className="h-4 w-4 text-gold-accent" />
+                      Cadastrar Novo Clube como Diretor
                     </button>
+                  ) : (
+                    <form
+                      onSubmit={handleCreateClub}
+                      className="space-y-3 rounded-md border border-border-strong bg-surface-subtle p-4"
+                    >
+                      <div className="flex items-center justify-between">
+                        <h3 className="font-display text-sm font-bold text-on-card-surface">
+                          Novo Clube — Onboarding Diretoria
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => setShowCreateClub(false)}
+                          className="text-xs font-bold text-text-muted hover:text-on-card-surface"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+
+                      {Boolean(createClubError) && <ErrorAlertCard error={createClubError} />}
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div className="sm:col-span-2">
+                          <label className="block text-xs font-bold text-text-secondary">
+                            Nome do Clube *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            minLength={2}
+                            value={clubName}
+                            onChange={(e) => setClubName(e.target.value)}
+                            placeholder="Ex.: 5Play Academy FC"
+                            className="mt-1 w-full rounded border border-border-strong bg-card-surface px-3 py-2 text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-text-secondary">
+                            Sigla *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            minLength={2}
+                            maxLength={12}
+                            value={clubShortCode}
+                            onChange={(e) => setClubShortCode(e.target.value.toUpperCase())}
+                            placeholder="5PLAY"
+                            className="mt-1 w-full rounded border border-border-strong bg-card-surface px-3 py-2 font-mono text-sm uppercase"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="block text-xs font-bold text-text-secondary">
+                            Cidade
+                          </label>
+                          <input
+                            type="text"
+                            value={clubCity}
+                            onChange={(e) => setClubCity(e.target.value)}
+                            placeholder="São Paulo"
+                            className="mt-1 w-full rounded border border-border-strong bg-card-surface px-3 py-2 text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-text-secondary">
+                            UF
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={4}
+                            value={clubStateUf}
+                            onChange={(e) => setClubStateUf(e.target.value.toUpperCase())}
+                            placeholder="SP"
+                            className="mt-1 w-full rounded border border-border-strong bg-card-surface px-3 py-2 font-mono text-sm uppercase"
+                          />
+                        </div>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={creatingClub}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded bg-header-dark px-4 py-2 text-xs font-bold text-white hover:bg-gray-800 disabled:opacity-60"
+                      >
+                        {creatingClub ? 'Criando clube...' : 'Criar Clube e Assumir Diretoria'}
+                      </button>
+                    </form>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wide text-text-secondary">
+                      1. Selecione o Clube
+                    </label>
+                    <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      {clubs.map((club) => {
+                        const isSelected = club.id === selectedClubId;
+                        return (
+                          <button
+                            key={club.id}
+                            type="button"
+                            onClick={() => onSelectClub(club.id)}
+                            className={`flex items-center justify-between rounded-md border p-3 text-left transition ${
+                              isSelected
+                                ? 'border-header-dark bg-gold-soft/45'
+                                : 'border-border-subtle bg-card-surface hover:bg-surface-subtle'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-header-dark font-display text-xs font-bold text-gold-accent">
+                                {club.shortCode}
+                              </div>
+                              <div>
+                                <p className="text-sm font-bold text-on-card-surface">
+                                  {club.name}
+                                </p>
+                                <p className="text-xs text-text-muted">
+                                  {[club.city, club.stateUf, club.country]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </p>
+                              </div>
+                            </div>
+                            <Building2 className="h-4 w-4 shrink-0 text-text-muted" />
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                )}
-              </div>
-            )}
-          </section>
+
+                  {selectedClubId && (
+                    <div>
+                      <label
+                        htmlFor="gate-category"
+                        className="block text-xs font-bold uppercase tracking-wide text-text-secondary"
+                      >
+                        2. Escopo de Categoria (opcional)
+                      </label>
+                      <select
+                        id="gate-category"
+                        value={selectedCategoryId ?? ''}
+                        onChange={(e) => onSelectCategory(e.target.value || null)}
+                        className="mt-1.5 w-full rounded border border-border-strong bg-card-surface px-3 py-2 text-sm text-on-card-surface focus:border-header-dark focus:outline-none"
+                      >
+                        <option value="">Todas as categorias autorizadas</option>
+                        {categories.map((cat) => (
+                          <option key={cat.id} value={cat.id}>
+                            {cat.name} · Temporada {cat.seasonLabel}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {activeClubMemberships.length > 0 && (
+                    <div className="rounded border border-border-subtle bg-surface-subtle px-3.5 py-2.5 text-xs text-text-secondary">
+                      <span className="font-bold text-on-card-surface">Perfis ativos: </span>
+                      {activeClubMemberships
+                        .map(
+                          (m) =>
+                            `${ROLE_LABELS[m.role]}${
+                              m.categoryName ? ` (${m.categoryName})` : ' (Geral)'
+                            }`,
+                        )
+                        .join(' · ')}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={!selectedClubId}
+                    onClick={onEnterWorkspace}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded bg-header-dark px-4 py-2.5 text-sm font-bold text-on-header-dark hover:bg-gray-800 disabled:opacity-50"
+                  >
+                    Acessar Painel Power BI
+                    <ChevronRight className="h-4 w-4 text-gold-accent" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
       </main>
     </div>
   );

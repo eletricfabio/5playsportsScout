@@ -35,12 +35,14 @@ const envSchema = z.object({
 
   // Firebase Admin
   FIREBASE_PROJECT_ID: z.string().optional().default(''),
+  VITE_FIREBASE_PROJECT_ID: z.string().optional().default(''),
   FIREBASE_CLIENT_EMAIL: z.string().optional().default(''),
   FIREBASE_PRIVATE_KEY: z.string().optional().default(''),
   FIREBASE_CHECK_REVOKED_TOKENS: z
     .string()
     .optional()
     .transform((val) => (val === undefined ? true : val !== 'false' && val !== '0')),
+  BOOTSTRAP_ADMIN_EMAILS: z.string().optional().default(''),
 
   // Storage & LGPD
   STORAGE_PROVIDER: z.enum(['gcs', 's3']).default('gcs'),
@@ -64,6 +66,14 @@ if (!parsed.success) {
 }
 
 export const env = parsed.data;
+
+export function getBootstrapAdminEmails(): Set<string> {
+  return new Set(
+    env.BOOTSTRAP_ADMIN_EMAILS.split(',')
+      .map((item) => item.trim().toLowerCase())
+      .filter(Boolean),
+  );
+}
 
 export function getAllowedCorsOrigins(): string[] {
   const origins = new Set<string>();

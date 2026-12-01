@@ -55,12 +55,16 @@ import {
   updateGrowthHandler,
 } from '../controllers/performanceController.ts';
 import {
+  createClubInvitationHandler,
+  createOnboardingClubHandler,
   getMeHandler,
   grantMembershipHandler,
   listClubCategoriesHandler,
+  listClubInvitationsHandler,
   listMembershipsHandler,
   listMyClubsHandler,
   patchMeHandler,
+  revokeClubInvitationHandler,
   revokeMembershipHandler,
 } from '../controllers/usersController.ts';
 import {
@@ -84,8 +88,10 @@ import {
   createGrowthSchema,
   createGuardianSchema,
   createInjurySchema,
+  createInvitationSchema,
   createLgpdConsentSchema,
   createMatchScoutSchema,
+  createOnboardingClubSchema,
   createTrophySchema,
   grantMembershipSchema,
   importUploadBodySchema,
@@ -150,6 +156,11 @@ apiRouter.use(redisRateLimiter());
 apiRouter.get('/me', getMeHandler);
 apiRouter.patch('/me', validateRequest({ body: updateProfileSchema }), patchMeHandler);
 apiRouter.get('/clubs', listMyClubsHandler);
+apiRouter.post(
+  '/onboarding/clubs',
+  validateRequest({ body: createOnboardingClubSchema }),
+  createOnboardingClubHandler,
+);
 
 apiRouter.get(
   '/clubs/:clubId/categories',
@@ -182,6 +193,32 @@ apiRouter.delete(
   requireClubScope,
   requireRoles('coordenador_tecnico', 'diretor'),
   revokeMembershipHandler,
+);
+
+apiRouter.get(
+  '/clubs/:clubId/invitations',
+  validateRequest({ params: uuidParamSchema('clubId') }),
+  requireClubScope,
+  requireRoles('coordenador_tecnico', 'diretor'),
+  listClubInvitationsHandler,
+);
+
+apiRouter.post(
+  '/clubs/:clubId/invitations',
+  validateRequest({ params: uuidParamSchema('clubId'), body: createInvitationSchema }),
+  requireClubScope,
+  requireRoles('coordenador_tecnico', 'diretor'),
+  createClubInvitationHandler,
+);
+
+apiRouter.delete(
+  '/clubs/:clubId/invitations/:invitationId',
+  validateRequest({
+    params: uuidParamSchema('clubId').merge(uuidParamSchema('invitationId')),
+  }),
+  requireClubScope,
+  requireRoles('coordenador_tecnico', 'diretor'),
+  revokeClubInvitationHandler,
 );
 
 // All domain routes below require active X-Club-Id context

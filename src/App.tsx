@@ -8,6 +8,8 @@ import {
   Plus,
   Ruler,
   Search,
+  Trash2,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { AuthClubGate } from './components/AuthClubGate';
@@ -19,11 +21,12 @@ import { RegistrationGrowthView } from './components/RegistrationGrowthView';
 import { EmptyStateCard, ErrorAlertCard, LoadingCardGrid } from './components/StateFeedback';
 import { apiRequest, type ApiContextHeaders } from './lib/apiClient';
 import { logoutFirebase, subscribeAuthState } from './lib/firebase';
-import { formatDatePtBr, formatDecimalPtBr, POSITION_LABELS } from './lib/formatters';
+import { formatDatePtBr, formatDecimalPtBr, POSITION_LABELS, ROLE_LABELS } from './lib/formatters';
 import type {
   AthleteRecord,
   AuthenticatedUser,
   CategorySummary,
+  ClubInvitationRecord,
   ClubSummary,
   DominantFoot,
   PaginatedResponse,
@@ -44,6 +47,7 @@ const NAV_TABS: Array<{ id: ModuleTab; label: string; icon: typeof BarChart3 }> 
 
 export default function App() {
   const [firebaseEmail, setFirebaseEmail] = useState<string | null>(null);
+  const [firebaseEmailVerified, setFirebaseEmailVerified] = useState(true);
   const [authInitialized, setAuthInitialized] = useState(false);
 
   const [authUser, setAuthUser] = useState<AuthenticatedUser | null>(null);
@@ -80,10 +84,21 @@ export default function App() {
   const [aSecondaryPos, setASecondaryPos] = useState('');
   const [aBondType, setABondType] = useState('Formação Base');
 
+  // Club Invitations Modal (Director / Coordinator)
+  const [invitationsOpen, setInvitationsOpen] = useState(false);
+  const [invitations, setInvitations] = useState<ClubInvitationRecord[]>([]);
+  const [invitationsLoading, setInvitationsLoading] = useState(false);
+  const [invitationsError, setInvitationsError] = useState<unknown>(null);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<RbacRole>('scout_analista');
+  const [inviteCategoryId, setInviteCategoryId] = useState('');
+  const [submittingInvite, setSubmittingInvite] = useState(false);
+
   // Subscribe to Firebase Web SDK auth state
   useEffect(() => {
     const unsub = subscribeAuthState((user) => {
       setFirebaseEmail(user ? (user.email ?? user.displayName ?? user.uid) : null);
+      setFirebaseEmailVerified(user ? user.emailVerified : true);
       setAuthInitialized(true);
       if (!user) {
         setAuthUser(null);
@@ -94,6 +109,7 @@ export default function App() {
         setWorkspaceEntered(false);
         setAthletes([]);
         setSelectedAthleteId(null);
+        setInvitationsOpen(false);
       }
     });
     return unsub;
@@ -171,6 +187,64 @@ export default function App() {
   const canCreateAthlete = activeRoles.some((r) =>
     ['coordenador_tecnico', 'diretor', 'scout_analista'].includes(r),
   );
+  const canManageAccess = activeRoles.some((r) =>
+    ['coordenador_tecnico', 'diretor'].includes(r),
+  );
+
+  const loadInvitations = useCallback(async () => {
+    if (!selectedClubId) return;
+    setInvitationsLoading(true);
+    setInvitationsError(null);
+    try {
+      const res = await apiRequest<{ data: ClubInvitationRecord[] }>(
+        `/clubs/${selectedClubId}/invitations`,
+        { context: { clubId: selectedClubId } },
+      );
+      setInvitations(res.data);
+    } catch (err) {
+      setInvitationsError(err);
+    } finally {
+      setInvitationsLoading(false);
+    }
+  }, [selectedClubId]);
+
+  async function handleCreateInvitation(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedClubId || !inviteEmail.trim()) return;
+    setSubmittingInvite(true);
+    setInvitationsError(null);
+    try {
+      await apiRequest<{ data: { id: string } }>(`/clubs/${selectedClubId}/invitations`, {
+        method: 'POST',
+        context: { clubId: selectedClubId },
+        body: {
+          email: inviteEmail.trim(),
+          role: inviteRole,
+          categoryId: inviteCategoryId || null,
+        },
+      });
+      setInviteEmail('');
+      await loadInvitations();
+    } catch (err) {
+      setInvitationsError(err);
+    } finally {
+      setSubmittingInvite(false);
+    }
+  }
+
+  async function handleRevokeInvitation(invitationId: string) {
+    if (!selectedClubId) return;
+    setInvitationsError(null);
+    try {
+      await apiRequest(`/clubs/${selectedClubId}/invitations/${invitationId}`, {
+        method: 'DELETE',
+        context: { clubId: selectedClubId },
+      });
+      await loadInvitations();
+    } catch (err) {
+      setInvitationsError(err);
+    }
+  }
 
   const loadAthletes = useCallback(async () => {
     if (!workspaceEntered || !selectedClubId) return;
@@ -252,6 +326,7 @@ export default function App() {
     return (
       <AuthClubGate
         firebaseEmail={firebaseEmail}
+        firebaseEmailVerified={firebaseEmailVerified}
         authUser={authUser}
         clubs={clubs}
         selectedClubId={selectedClubId}
@@ -321,8 +396,21 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zona 3: Troca de Clube & Sessão */}
+          {/* Zona 3: Acessos, Troca de Clube & Sessão */}
           <div className="flex items-center gap-2 shrink-0">
+            {canManageAccess && (
+              <button
+                type="button"
+                onClick={() => {
+                  setInvitationsOpen(true);
+                  void loadInvitations();
+                }}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-white/20 px-2.5 py-1.5 text-xs font-bold text-gray-200 hover:bg-white/10"
+              >
+                <UserPlus className="h-3.5 w-3.5 text-gold-accent" />
+                Liberar Acessos
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setWorkspaceEntered(false)}
@@ -644,6 +732,145 @@ export default function App() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Modal: Liberar Acessos por E-mail (Google / Corporativo) */}
+      <Modal
+        open={invitationsOpen}
+        onClose={() => setInvitationsOpen(false)}
+        title="Liberar Acessos por E-mail"
+        subtitle={
+          activeClub
+            ? `${activeClub.name} · Usuários que entrarem com Google usando o e-mail autorizado recebem o perfil automaticamente.`
+            : undefined
+        }
+        maxWidthClass="max-w-2xl"
+      >
+        <div className="space-y-5">
+          {Boolean(invitationsError) && (
+            <ErrorAlertCard error={invitationsError} onRetry={() => void loadInvitations()} />
+          )}
+
+          <form
+            onSubmit={handleCreateInvitation}
+            className="space-y-3 rounded-md border border-border-subtle bg-surface-subtle p-4"
+          >
+            <h4 className="text-xs font-bold uppercase tracking-wide text-text-secondary">
+              Autorizar Novo E-mail no Clube
+            </h4>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="sm:col-span-3">
+                <label className="block text-xs font-bold text-text-secondary">
+                  E-mail Google ou Corporativo *
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="profissional@gmail.com"
+                  className="mt-1 w-full rounded border border-border-strong bg-card-surface px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-text-secondary">
+                  Perfil RBAC *
+                </label>
+                <select
+                  value={inviteRole}
+                  onChange={(e) => setInviteRole(e.target.value as RbacRole)}
+                  className="mt-1 w-full rounded border border-border-strong bg-card-surface px-3 py-2 text-sm"
+                >
+                  {(Object.keys(ROLE_LABELS) as RbacRole[]).map((role) => (
+                    <option key={role} value={role}>
+                      {ROLE_LABELS[role]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-text-secondary">
+                  Categoria
+                </label>
+                <select
+                  value={inviteCategoryId}
+                  onChange={(e) => setInviteCategoryId(e.target.value)}
+                  className="mt-1 w-full rounded border border-border-strong bg-card-surface px-3 py-2 text-sm"
+                >
+                  <option value="">Todas (Geral)</option>
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={submittingInvite}
+                className="inline-flex items-center gap-1.5 rounded bg-header-dark px-4 py-2 text-xs font-bold text-white hover:bg-gray-800 disabled:opacity-60"
+              >
+                <UserPlus className="h-3.5 w-3.5 text-gold-accent" />
+                {submittingInvite ? 'Liberando...' : 'Autorizar E-mail'}
+              </button>
+            </div>
+          </form>
+
+          <div className="space-y-2">
+            <h4 className="text-xs font-bold uppercase tracking-wide text-text-secondary">
+              Convites &amp; Liberações do Clube
+            </h4>
+            {invitationsLoading ? (
+              <div className="h-16 rounded bg-surface-subtle" />
+            ) : invitations.length === 0 ? (
+              <p className="rounded border border-dashed border-border-subtle p-4 text-center text-xs text-text-muted">
+                Nenhum e-mail autorizado cadastrado para este clube.
+              </p>
+            ) : (
+              <div className="max-h-64 divide-y divide-border-subtle overflow-y-auto rounded border border-border-subtle">
+                {invitations.map((inv) => (
+                  <div
+                    key={inv.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
+                  >
+                    <div>
+                      <p className="font-bold text-on-card-surface">{inv.email}</p>
+                      <p className="text-text-muted">
+                        {ROLE_LABELS[inv.role]}
+                        {inv.categoryName ? ` · ${inv.categoryName}` : ' · Todas as categorias'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`rounded px-2 py-0.5 font-bold uppercase ${
+                          inv.status === 'aceito'
+                            ? 'bg-success-bg text-success'
+                            : inv.status === 'pendente'
+                              ? 'bg-gold-soft text-on-card-surface'
+                              : 'bg-surface-subtle text-text-muted'
+                        }`}
+                      >
+                        {inv.status}
+                      </span>
+                      {inv.status === 'pendente' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRevokeInvitation(inv.id)}
+                          title="Revogar convite"
+                          className="rounded p-1 text-text-muted hover:bg-danger-bg hover:text-danger"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       </Modal>
     </div>
   );

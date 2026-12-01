@@ -1,11 +1,14 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import {
+  createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
+  sendEmailVerification,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
   type Auth,
   type User,
 } from 'firebase/auth';
@@ -110,6 +113,26 @@ export async function loginWithEmailPassword(email: string, password: string): P
   return cred.user;
 }
 
+export async function registerWithEmailPassword(
+  email: string,
+  password: string,
+  fullName?: string,
+): Promise<User> {
+  const auth = assertFirebaseAuth();
+  const cred = await createUserWithEmailAndPassword(auth, email, password);
+  if (fullName && fullName.trim().length >= 2) {
+    await updateProfile(cred.user, { displayName: fullName.trim() }).catch(() => undefined);
+  }
+  await sendEmailVerification(cred.user).catch(() => undefined);
+  return cred.user;
+}
+
+export async function sendVerificationEmailToCurrentUser(): Promise<boolean> {
+  if (!firebaseAuth?.currentUser) return false;
+  await sendEmailVerification(firebaseAuth.currentUser);
+  return true;
+}
+
 export async function loginWithGooglePopup(): Promise<User> {
   const auth = assertFirebaseAuth();
   const provider = new GoogleAuthProvider();
@@ -139,6 +162,10 @@ export function translateFirebaseAuthError(error: unknown): string {
     case 'auth/wrong-password':
     case 'auth/user-not-found':
       return 'E-mail ou senha inválidos. Verifique suas credenciais corporativas.';
+    case 'auth/email-already-in-use':
+      return 'Este e-mail já está cadastrado no Firebase Authentication. Use a aba Entrar ou o botão Google.';
+    case 'auth/weak-password':
+      return 'A senha deve possuir no mínimo 6 caracteres.';
     case 'auth/invalid-email':
       return 'O endereço de e-mail informado não é válido.';
     case 'auth/user-disabled':
@@ -156,7 +183,7 @@ export function translateFirebaseAuthError(error: unknown): string {
     case 'auth/account-exists-with-different-credential':
       return 'Já existe uma conta cadastrada com este e-mail usando outro método de autenticação.';
     case 'auth/operation-not-allowed':
-      return 'O login com Google não está habilitado no Firebase Authentication.';
+      return 'Este provedor de login não está habilitado no Firebase Authentication.';
     case 'auth/unauthorized-domain':
       return 'Este domínio não está listado nos domínios autorizados do Firebase Console.';
     default:

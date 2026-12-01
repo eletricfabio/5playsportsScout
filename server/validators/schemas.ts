@@ -70,6 +70,25 @@ export const grantMembershipSchema = z.object({
   role: z.enum(RBAC_ROLES),
 });
 
+export const createOnboardingClubSchema = z.object({
+  name: z.string().trim().min(2).max(160),
+  shortCode: z
+    .string()
+    .trim()
+    .min(2)
+    .max(12)
+    .regex(/^[A-Za-z0-9_-]+$/, 'Sigla deve conter apenas letras, números, hífen ou underscore.'),
+  country: z.string().trim().min(2).max(80).default('Brasil'),
+  city: z.string().trim().max(100).nullable().optional().default(null),
+  stateUf: z.string().trim().max(4).nullable().optional().default(null),
+});
+
+export const createInvitationSchema = z.object({
+  email: z.string().trim().email('Informe um e-mail válido.').max(180),
+  categoryId: z.string().uuid().nullable().optional().default(null),
+  role: z.enum(RBAC_ROLES),
+});
+
 // --- Athletes, Guardians, LGPD, Documents ---
 
 export const listAthletesQuerySchema = paginationQuerySchema.extend({

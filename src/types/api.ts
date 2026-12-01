@@ -172,6 +172,19 @@ export interface CategorySummary {
   isActive: boolean;
 }
 
+export interface ClubInvitationRecord {
+  id: string;
+  clubId: string;
+  email: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  role: RbacRole;
+  status: 'pendente' | 'aceito' | 'revogado' | 'expirado';
+  expiresAt: string;
+  acceptedAt: string | null;
+  createdAt: string;
+}
+
 export interface AthleteRecord {
   id: string;
   clubId: string;

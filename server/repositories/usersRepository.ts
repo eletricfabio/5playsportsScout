@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
-import { dbQuery } from '../db/pool.ts';
+import { getBootstrapAdminEmails } from '../config/env.ts';
+import { dbQuery, withTransaction } from '../db/pool.ts';
 import type { RbacRole, UserMembership } from '../types/domain.ts';
 
 export interface DbUser {
@@ -344,6 +345,348 @@ export async function revokeClubMembership(
     WHERE id = $1 AND club_id = $2 AND is_active = TRUE
     `,
     [membershipId, clubId],
+  );
+  return (res.rowCount ?? 0) > 0;
+}
+
+export async function findUserByEmail(email: string): Promise<DbUser | null> {
+  const res = await dbQuery<UserRow>(
+    `
+    SELECT id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+           is_active, last_login_at, created_at, updated_at
+    FROM public.users
+    WHERE email = $1
+    LIMIT 1
+    `,
+    [email.trim()],
+  );
+  return res.rows[0] ? mapUserRow(res.rows[0]) : null;
+}
+
+export async function upsertAndLinkFirebaseUser(input: {
+  firebaseUid: string;
+  email: string;
+  fullName?: string | null;
+  emailVerified: boolean;
+}): Promise<DbUser> {
+  const existingByUid = await findUserByFirebaseUid(input.firebaseUid);
+  if (existingByUid) {
+    return existingByUid;
+  }
+
+  const normalizedEmail = input.email.trim().toLowerCase();
+  const displayName =
+    input.fullName && input.fullName.trim().length >= 2
+      ? input.fullName.trim()
+      : normalizedEmail.split('@')[0] || 'Usuário 5Play';
+
+  if (input.emailVerified) {
+    const existingByEmail = await findUserByEmail(normalizedEmail);
+    if (existingByEmail) {
+      const updated = await dbQuery<UserRow>(
+        `
+        UPDATE public.users
+        SET firebase_uid = $1,
+            full_name = CASE WHEN length(btrim(full_name)) < 2 THEN $2 ELSE full_name END
+        WHERE id = $3
+        RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+                  is_active, last_login_at, created_at, updated_at
+        `,
+        [input.firebaseUid, displayName, existingByEmail.id],
+      );
+      return mapUserRow(updated.rows[0]);
+    }
+  }
+
+  const inserted = await dbQuery<UserRow>(
+    `
+    INSERT INTO public.users (firebase_uid, email, full_name, is_active)
+    VALUES ($1, $2, $3, TRUE)
+    ON CONFLICT (firebase_uid) DO UPDATE
+      SET last_login_at = NOW()
+    RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+              is_active, last_login_at, created_at, updated_at
+    `,
+    [input.firebaseUid, normalizedEmail, displayName],
+  );
+  return mapUserRow(inserted.rows[0]);
+}
+
+export async function claimPendingInvitationsForUser(input: {
+  userId: string;
+  email: string;
+  emailVerified: boolean;
+}): Promise<number> {
+  if (!input.emailVerified) {
+    return 0;
+  }
+
+  return withTransaction(async (client) => {
+    const pendingRes = await client.query<{
+      id: string;
+      club_id: string;
+      category_id: string | null;
+      role: RbacRole;
+      invited_by_user_id: string | null;
+    }>(
+      `
+      SELECT id, club_id, category_id, role, invited_by_user_id
+      FROM public.club_email_invitations
+      WHERE email = $1
+        AND status = 'pendente'
+        AND expires_at > NOW()
+      FOR UPDATE
+      `,
+      [input.email.trim()],
+    );
+
+    if (pendingRes.rows.length === 0) {
+      return 0;
+    }
+
+    for (const inv of pendingRes.rows) {
+      await client.query(
+        `
+        INSERT INTO public.user_club_memberships (
+          user_id, club_id, category_id, role, is_active, granted_by_user_id
+        )
+        VALUES ($1, $2, $3, $4::public.rbac_role, TRUE, $5)
+        ON CONFLICT (
+          user_id,
+          club_id,
+          COALESCE(category_id, '00000000-0000-0000-0000-000000000000'::UUID),
+          role
+        )
+        WHERE is_active = TRUE
+        DO UPDATE SET updated_at = NOW()
+        `,
+        [input.userId, inv.club_id, inv.category_id, inv.role, inv.invited_by_user_id],
+      );
+
+      await client.query(
+        `
+        UPDATE public.club_email_invitations
+        SET status = 'aceito',
+            accepted_by_user_id = $2,
+            accepted_at = NOW()
+        WHERE id = $1
+        `,
+        [inv.id, input.userId],
+      );
+    }
+
+    return pendingRes.rows.length;
+  });
+}
+
+export async function grantBootstrapAdminMembershipsIfEligible(input: {
+  userId: string;
+  email: string;
+  emailVerified: boolean;
+}): Promise<void> {
+  const bootstrapEmails = getBootstrapAdminEmails();
+  const normalized = input.email.trim().toLowerCase();
+  if (!bootstrapEmails.has(normalized)) {
+    return;
+  }
+  // Bootstrap allowlist requires verified email OR explicit match in dev/test env
+  if (!input.emailVerified && process.env.NODE_ENV === 'production') {
+    return;
+  }
+
+  await withTransaction(async (client) => {
+    const existingCount = await client.query<{ total: number }>(
+      `
+      SELECT COUNT(*)::int AS total
+      FROM public.user_club_memberships
+      WHERE user_id = $1 AND is_active = TRUE AND revoked_at IS NULL
+      `,
+      [input.userId],
+    );
+    if ((existingCount.rows[0]?.total ?? 0) > 0) {
+      return;
+    }
+
+    const clubs = await client.query<{ id: string }>(
+      `SELECT id FROM public.clubs WHERE is_active = TRUE ORDER BY created_at ASC`,
+    );
+
+    if (clubs.rows.length === 0) {
+      const createdClub = await client.query<{ id: string }>(
+        `
+        INSERT INTO public.clubs (name, short_code, country)
+        VALUES ('5Play Sports FC', '5PLAY', 'Brasil')
+        RETURNING id
+        `,
+      );
+      clubs.rows.push(createdClub.rows[0]);
+    }
+
+    for (const club of clubs.rows) {
+      await client.query(
+        `
+        INSERT INTO public.user_club_memberships (user_id, club_id, category_id, role, is_active)
+        VALUES ($1, $2, NULL, 'diretor', TRUE)
+        ON CONFLICT (
+          user_id,
+          club_id,
+          COALESCE(category_id, '00000000-0000-0000-0000-000000000000'::UUID),
+          role
+        )
+        WHERE is_active = TRUE
+        DO NOTHING
+        `,
+        [input.userId, club.id],
+      );
+    }
+  });
+}
+
+export async function createClubWithDirector(input: {
+  name: string;
+  shortCode: string;
+  country: string;
+  city: string | null;
+  stateUf: string | null;
+  directorUserId: string;
+}): Promise<ClubSummary> {
+  return withTransaction(async (client) => {
+    const clubRes = await client.query<{
+      id: string;
+      name: string;
+      short_code: string;
+      country: string;
+      city: string | null;
+      state_uf: string | null;
+      logo_storage_key: string | null;
+      is_active: boolean;
+    }>(
+      `
+      INSERT INTO public.clubs (name, short_code, country, city, state_uf)
+      VALUES ($1, UPPER($2), $3, $4, $5)
+      RETURNING id, name, short_code, country, city, state_uf, logo_storage_key, is_active
+      `,
+      [input.name, input.shortCode, input.country, input.city, input.stateUf],
+    );
+    const club = clubRes.rows[0];
+
+    await client.query(
+      `
+      INSERT INTO public.user_club_memberships (
+        user_id, club_id, category_id, role, is_active, granted_by_user_id
+      )
+      VALUES ($1, $2, NULL, 'diretor', TRUE, $1)
+      `,
+      [input.directorUserId, club.id],
+    );
+
+    return {
+      id: club.id,
+      name: club.name,
+      shortCode: club.short_code,
+      country: club.country,
+      city: club.city,
+      stateUf: club.state_uf,
+      logoStorageKey: club.logo_storage_key,
+      isActive: club.is_active,
+    };
+  });
+}
+
+export interface ClubInvitationRecord {
+  id: string;
+  clubId: string;
+  email: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  role: RbacRole;
+  status: 'pendente' | 'aceito' | 'revogado' | 'expirado';
+  expiresAt: string;
+  acceptedAt: string | null;
+  createdAt: string;
+}
+
+export async function listClubInvitations(clubId: string): Promise<ClubInvitationRecord[]> {
+  const res = await dbQuery<{
+    id: string;
+    club_id: string;
+    email: string;
+    category_id: string | null;
+    category_name: string | null;
+    role: RbacRole;
+    status: 'pendente' | 'aceito' | 'revogado' | 'expirado';
+    expires_at: Date;
+    accepted_at: Date | null;
+    created_at: Date;
+  }>(
+    `
+    SELECT
+      i.id, i.club_id, i.email::TEXT, i.category_id, cat.name AS category_name,
+      i.role, i.status, i.expires_at, i.accepted_at, i.created_at
+    FROM public.club_email_invitations i
+    LEFT JOIN public.categories cat ON cat.id = i.category_id
+    WHERE i.club_id = $1
+    ORDER BY i.created_at DESC
+    `,
+    [clubId],
+  );
+
+  return res.rows.map((r) => ({
+    id: r.id,
+    clubId: r.club_id,
+    email: r.email,
+    categoryId: r.category_id,
+    categoryName: r.category_name,
+    role: r.role,
+    status: r.status,
+    expiresAt: r.expires_at.toISOString(),
+    acceptedAt: r.accepted_at ? r.accepted_at.toISOString() : null,
+    createdAt: r.created_at.toISOString(),
+  }));
+}
+
+export async function createClubInvitation(input: {
+  clubId: string;
+  email: string;
+  categoryId: string | null;
+  role: RbacRole;
+  invitedByUserId: string;
+}): Promise<{ id: string }> {
+  const res = await dbQuery<{ id: string }>(
+    `
+    INSERT INTO public.club_email_invitations (
+      club_id, email, category_id, role, status, invited_by_user_id
+    )
+    VALUES ($1, $2, $3, $4::public.rbac_role, 'pendente', $5)
+    ON CONFLICT (
+      club_id,
+      email,
+      COALESCE(category_id, '00000000-0000-0000-0000-000000000000'::UUID),
+      role
+    )
+    WHERE status = 'pendente'
+    DO UPDATE SET
+      expires_at = NOW() + INTERVAL '30 days',
+      invited_by_user_id = EXCLUDED.invited_by_user_id,
+      updated_at = NOW()
+    RETURNING id
+    `,
+    [input.clubId, input.email.trim(), input.categoryId, input.role, input.invitedByUserId],
+  );
+  return { id: res.rows[0].id };
+}
+
+export async function revokeClubInvitation(
+  invitationId: string,
+  clubId: string,
+): Promise<boolean> {
+  const res = await dbQuery(
+    `
+    UPDATE public.club_email_invitations
+    SET status = 'revogado'
+    WHERE id = $1 AND club_id = $2 AND status = 'pendente'
+    `,
+    [invitationId, clubId],
   );
   return (res.rowCount ?? 0) > 0;
 }

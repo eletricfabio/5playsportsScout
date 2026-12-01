@@ -10,9 +10,11 @@ import {
 } from '../repositories/athletesRepository.ts';
 import { insertAuditLog } from '../repositories/auditRepository.ts';
 import {
+  claimPendingInvitationsForUser,
+  grantBootstrapAdminMembershipsIfEligible,
   listActiveMembershipsByUserId,
-  findUserByFirebaseUid,
   touchUserLastLogin,
+  upsertAndLinkFirebaseUser,
 } from '../repositories/usersRepository.ts';
 import type { AuditAction, LgpdScope, RbacRole } from '../types/domain.ts';
 import {
@@ -24,49 +26,67 @@ import {
 } from '../utils/errors.ts';
 
 let firebaseApp: App | null = null;
+let firebaseHasCert = false;
 
-function getFirebaseAdminApp(): App {
-  if (firebaseApp) return firebaseApp;
+function stripQuotes(v: string): string {
+  const trimmed = v.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function getFirebaseAdminApp(): { app: App; hasCert: boolean } {
+  if (firebaseApp) {
+    return { app: firebaseApp, hasCert: firebaseHasCert };
+  }
+
+  const projectId = stripQuotes(env.FIREBASE_PROJECT_ID || env.VITE_FIREBASE_PROJECT_ID);
+  const clientEmail = stripQuotes(env.FIREBASE_CLIENT_EMAIL);
+  const rawPrivateKey = stripQuotes(env.FIREBASE_PRIVATE_KEY);
+
+  const hasValidCert = Boolean(
+    projectId &&
+      clientEmail &&
+      rawPrivateKey &&
+      !projectId.includes('my-firebase') &&
+      !rawPrivateKey.includes('REPLACE_WITH'),
+  );
 
   const existing = getApps();
   if (existing.length > 0) {
     firebaseApp = existing[0];
-    return firebaseApp;
+    firebaseHasCert = hasValidCert;
+    return { app: firebaseApp, hasCert: firebaseHasCert };
   }
 
-  const stripQuotes = (v: string) =>
-    (v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))
-      ? v.slice(1, -1).trim()
-      : v;
-
-  const projectId = stripQuotes(env.FIREBASE_PROJECT_ID.trim());
-  const clientEmail = stripQuotes(env.FIREBASE_CLIENT_EMAIL.trim());
-  const rawPrivateKey = stripQuotes(env.FIREBASE_PRIVATE_KEY.trim());
-
-  if (
-    !projectId ||
-    !clientEmail ||
-    !rawPrivateKey ||
-    projectId.includes('my-firebase') ||
-    rawPrivateKey.includes('REPLACE_WITH')
-  ) {
+  if (!projectId || projectId.includes('my-firebase')) {
     throw new ServiceUnavailableError(
-      'Firebase Admin SDK não configurado. Defina FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL e FIREBASE_PRIVATE_KEY.',
+      'Firebase Admin SDK não configurado. Defina FIREBASE_PROJECT_ID (ou VITE_FIREBASE_PROJECT_ID) no ambiente.',
       'FIREBASE_AUTH_NOT_CONFIGURED',
     );
   }
 
-  const privateKey = rawPrivateKey.replace(/\\n/g, '\n');
+  if (hasValidCert) {
+    const privateKey = rawPrivateKey.replace(/\\n/g, '\n');
+    firebaseApp = initializeApp({
+      credential: cert({
+        projectId,
+        clientEmail,
+        privateKey,
+      }),
+    });
+    firebaseHasCert = true;
+  } else {
+    // Public JWKS verification mode (validates RS256 signature, aud, iss and exp via Google public certs)
+    firebaseApp = initializeApp({ projectId });
+    firebaseHasCert = false;
+  }
 
-  firebaseApp = initializeApp({
-    credential: cert({
-      projectId,
-      clientEmail,
-      privateKey,
-    }),
-  });
-
-  return firebaseApp;
+  return { app: firebaseApp, hasCert: firebaseHasCert };
 }
 
 function extractBearerToken(req: Request): string {
@@ -96,11 +116,12 @@ export async function authenticateFirebaseUser(
 ): Promise<void> {
   try {
     const idToken = extractBearerToken(req);
-    const app = getFirebaseAdminApp();
+    const { app, hasCert } = getFirebaseAdminApp();
+    const shouldCheckRevoked = hasCert ? env.FIREBASE_CHECK_REVOKED_TOKENS : false;
 
     let decoded: DecodedIdToken;
     try {
-      decoded = await getAuth(app).verifyIdToken(idToken, env.FIREBASE_CHECK_REVOKED_TOKENS);
+      decoded = await getAuth(app).verifyIdToken(idToken, shouldCheckRevoked);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Token Firebase inválido.';
       if (message.includes('revoked')) {
@@ -113,12 +134,35 @@ export async function authenticateFirebaseUser(
       throw new UnauthorizedError('Sessão encerrada ou revogada.', 'TOKEN_REVOKED');
     }
 
-    const dbUser = await findUserByFirebaseUid(decoded.uid);
-    if (!dbUser || !dbUser.isActive) {
+    const email = (decoded.email ?? `${decoded.uid}@firebase.local`).trim().toLowerCase();
+    const emailVerified = Boolean(decoded.email_verified);
+    const fullName = typeof decoded.name === 'string' ? decoded.name : null;
+
+    const dbUser = await upsertAndLinkFirebaseUser({
+      firebaseUid: decoded.uid,
+      email,
+      fullName,
+      emailVerified,
+    });
+
+    if (!dbUser.isActive) {
       throw new ForbiddenError(
-        'Usuário Firebase não provisionado ou inativo no 5Play Sports Scout.',
-        'USER_NOT_PROVISIONED',
+        'Usuário desativado no 5Play Sports Scout.',
+        'USER_INACTIVE',
       );
+    }
+
+    if (decoded.email) {
+      await claimPendingInvitationsForUser({
+        userId: dbUser.id,
+        email: dbUser.email,
+        emailVerified,
+      });
+      await grantBootstrapAdminMembershipsIfEligible({
+        userId: dbUser.id,
+        email: dbUser.email,
+        emailVerified,
+      });
     }
 
     const memberships = await listActiveMembershipsByUserId(dbUser.id);
