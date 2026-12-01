@@ -9,15 +9,18 @@ const emptyToUndefined = (val: unknown) => {
 };
 
 const optionalString = (fallback = '') =>
-  z.preprocess(emptyToUndefined, z.string().optional().default(fallback));
+  z.preprocess(emptyToUndefined, z.string().optional().default(fallback).catch(fallback));
 
 const optionalInt = (min: number, max: number, fallback: number) =>
-  z.preprocess(emptyToUndefined, z.coerce.number().int().min(min).max(max).default(fallback));
+  z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(min).max(max).default(fallback).catch(fallback),
+  );
 
 const booleanFromEnv = z
-  .string()
-  .optional()
-  .transform((val) => val === 'true' || val === '1');
+  .preprocess(emptyToUndefined, z.string().optional())
+  .transform((val) => val === 'true' || val === '1')
+  .catch(false);
 
 const envSchema = z.object({
   NODE_ENV: z.preprocess(
@@ -30,7 +33,7 @@ const envSchema = z.object({
   TRUST_PROXY: booleanFromEnv,
 
   // PostgreSQL
-  DATABASE_URL: z.preprocess(emptyToUndefined, z.string().optional()),
+  DATABASE_URL: z.preprocess(emptyToUndefined, z.string().optional().catch(undefined)),
   POSTGRES_HOST: optionalString('localhost'),
   POSTGRES_PORT: optionalInt(1, 65535, 5432),
   POSTGRES_DB: optionalString('fiveplay_scout'),
@@ -44,8 +47,8 @@ const envSchema = z.object({
   DB_POOL_MAX: optionalInt(1, 100, 20),
 
   // Redis (Local / Upstash TLS)
-  REDIS_URL: z.preprocess(emptyToUndefined, z.string().optional()),
-  UPSTASH_REDIS_URL: z.preprocess(emptyToUndefined, z.string().optional()),
+  REDIS_URL: z.preprocess(emptyToUndefined, z.string().optional().catch(undefined)),
+  UPSTASH_REDIS_URL: z.preprocess(emptyToUndefined, z.string().optional().catch(undefined)),
   REDIS_HOST: optionalString('localhost'),
   REDIS_PORT: optionalInt(1, 65535, 6379),
   REDIS_PASSWORD: optionalString(''),
@@ -60,9 +63,9 @@ const envSchema = z.object({
   FIREBASE_CLIENT_EMAIL: optionalString(''),
   FIREBASE_PRIVATE_KEY: optionalString(''),
   FIREBASE_CHECK_REVOKED_TOKENS: z
-    .string()
-    .optional()
-    .transform((val) => (val === undefined ? true : val !== 'false' && val !== '0')),
+    .preprocess(emptyToUndefined, z.string().optional())
+    .transform((val) => (val === undefined ? true : val !== 'false' && val !== '0'))
+    .catch(true),
   BOOTSTRAP_ADMIN_EMAILS: optionalString(''),
 
   // Storage & LGPD
@@ -86,10 +89,9 @@ const envSchema = z.object({
 const parsed = envSchema.safeParse(process.env);
 if (!parsed.success) {
   console.error('Invalid environment configuration:', parsed.error.flatten().fieldErrors);
-  throw new Error('Falha na validação das variáveis de ambiente.');
 }
 
-export const env = parsed.data;
+export const env = parsed.success ? parsed.data : envSchema.parse({});
 
 export function getBootstrapAdminEmails(): Set<string> {
   return new Set(

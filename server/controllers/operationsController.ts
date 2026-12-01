@@ -14,30 +14,46 @@ import type { AuditAction, ImportType } from '../types/domain.ts';
 import { ValidationError } from '../utils/errors.ts';
 import { parsePagination } from '../utils/pagination.ts';
 
-export async function healthCheckHandler(_req: Request, res: Response): Promise<void> {
-  const [postgres, redis] = await Promise.all([checkPostgresHealth(), checkRedisHealth()]);
-  const isHealthy = postgres === 'up' && redis === 'up';
-  res.status(isHealthy ? 200 : 503).json({
-    status: isHealthy ? 'healthy' : 'degraded',
-    services: {
-      postgres,
-      redis,
-    },
-    timestamp: new Date().toISOString(),
-  });
+export async function healthCheckHandler(
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const [postgres, redis] = await Promise.all([checkPostgresHealth(), checkRedisHealth()]);
+    const isHealthy = postgres === 'up' && redis === 'up';
+    res.status(isHealthy ? 200 : 503).json({
+      status: isHealthy ? 'healthy' : 'degraded',
+      services: {
+        postgres,
+        redis,
+      },
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    next(err);
+  }
 }
 
-export async function statusCheckHandler(_req: Request, res: Response): Promise<void> {
-  const [postgres, redis] = await Promise.all([checkPostgresHealth(), checkRedisHealth()]);
-  const isHealthy = postgres === 'up' && redis === 'up';
-  res.status(200).json({
-    status: isHealthy ? 'healthy' : 'degraded',
-    services: {
-      postgres,
-      redis,
-    },
-    timestamp: new Date().toISOString(),
-  });
+export async function statusCheckHandler(
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const [postgres, redis] = await Promise.all([checkPostgresHealth(), checkRedisHealth()]);
+    const isHealthy = postgres === 'up' && redis === 'up';
+    res.status(200).json({
+      status: isHealthy ? 'healthy' : 'degraded',
+      services: {
+        postgres,
+        redis,
+      },
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    next(err);
+  }
 }
 
 export async function uploadImportHandler(
