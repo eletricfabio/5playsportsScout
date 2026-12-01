@@ -1,0 +1,257 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>5playsports Scoult — Comparação de Atletas</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'header-dark': '#111827',
+        'on-header-dark': '#FFFFFF',
+        'gold-accent': '#F2C811',
+        'on-gold-accent': '#111827',
+        'gold-soft': '#FFF0C7',
+        'on-gold-soft': '#3B2F00',
+        'canvas-bg': '#F3F4F6',
+        'on-canvas-bg': '#111827',
+        'card-surface': '#FFFFFF',
+        'on-card-surface': '#111827',
+        'surface-subtle': '#F0F1F3',
+        'on-surface-subtle': '#191C1E',
+        'border-subtle': '#E1E2E4',
+        'border-strong': '#C5C6C8',
+        'text-secondary': '#444749',
+        'text-muted': '#5C5F60',
+        'pitch-turf': '#15803D',
+        'on-pitch-turf': '#FFFFFF',
+        'pitch-light': '#228844',
+        'success': '#006D30',
+        'on-success': '#FFFFFF',
+        'warning': '#D97706',
+        'on-warning': '#2A2A2A',
+        'warning-bg': '#FFEDE3',
+        'on-warning-bg': '#4D2600',
+        'danger': '#BF0715',
+        'on-danger': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '20px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Archivo"', 'sans-serif'],
+        'headline': ['"Archivo"', 'sans-serif'],
+        'title': ['"Archivo"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Lato"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&amp;family=Lato:wght@400;700&amp;family=Source+Code+Pro:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-canvas-bg text-on-canvas-bg font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Contextual Sub-Screen Header -->
+    <header class="bg-header-dark text-on-header-dark border-b-4 border-gold-accent sticky top-0 z-30">
+      <div class="max-w-7xl mx-auto px-gutter-xl py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-md">
+          <a href="../elenco-visao-geral-desktop/ElencoVisaoGeralDesktop.html" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-surface-subtle text-on-surface-subtle font-label text-label-sm hover:bg-border-subtle">
+            <span class="material-symbols-outlined text-title-sm" aria-hidden="true">arrow_back</span>
+            <span>Voltar ao Elenco</span>
+          </a>
+          <div>
+            <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-header-dark">Comparação Lado a Lado de Atletas</h1>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-border-strong">Scout técnico, maturação e composição corporal · Dados ilustrativos</span>
+          </div>
+        </div>
+        <span class="px-gutter-sm py-gutter-xs rounded-full bg-gold-accent text-on-gold-accent font-label text-label-sm">Temporada 2024–2026</span>
+      </div>
+    </header>
+
+    <main class="flex-1 max-w-7xl w-full mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl flex flex-col gap-gutter-lg">
+
+      <!-- Side-by-Side Athlete Selector Cards -->
+      <section aria-label="Atletas selecionados" class="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg items-stretch">
+
+        <!-- Atleta A -->
+        <article class="bg-card-surface border-2 border-gold-accent rounded-md p-gutter-xl shadow-sm flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-md">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBZ3afGLxKEeLYJK1sNZ3RTBmm_Pq7-ve_kLh9DZh5PIPT1-Fnruft3eBe2mIj21Fhc-LZU3KDS0_R2au0aRNwXOnv7s5kflrmBwXiiLDKjjMlBnb6KiD-GR0FFcAareLfgx9d-oEXswM0ocfFQ13HNUj533zTG_Vp5luEzQ-8NxHRLP2ca8eD1uXfEUCjS48md7gQYIpqaTw5dfpEHOUDVxnNKEK_nV4Fp50QTtS9LtZwnMVPNDsAV-G2d6A" alt="Tiago Uzêda" class="w-16 h-16 rounded-lg object-cover border-2 border-gold-accent shrink-0">
+              <div>
+                <span class="px-gutter-sm py-0.5 rounded-full bg-gold-accent text-on-gold-accent font-label text-label-sm">ATLETA A</span>
+                <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-card-surface pt-gutter-xs">Tiago Uzêda (#09)</h2>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-text-muted">Sub-11 · CA / PD · Pé Direito</span>
+              </div>
+            </div>
+            <span class="px-gutter-sm py-0.5 rounded-full bg-success text-on-success font-label text-label-sm">Apto</span>
+          </div>
+          <div class="grid grid-cols-4 gap-gutter-sm text-center bg-surface-subtle rounded p-gutter-sm">
+            <div><span class="font-label text-label-sm text-text-muted block">Altura</span><span class="font-title text-title-sm tabular-nums">152,0 cm</span></div>
+            <div><span class="font-label text-label-sm text-text-muted block">Peso</span><span class="font-title text-title-sm tabular-nums">42,8 kg</span></div>
+            <div><span class="font-label text-label-sm text-text-muted block">G+A</span><span class="font-title text-title-sm tabular-nums">68</span></div>
+            <div><span class="font-label text-label-sm text-text-muted block">Nota</span><span class="font-title text-title-sm text-on-gold-soft tabular-nums">8,4</span></div>
+          </div>
+        </article>
+
+        <!-- Atleta B -->
+        <article class="bg-card-surface border border-border-subtle rounded-md p-gutter-xl shadow-sm flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-md">
+              <span class="w-16 h-16 rounded-lg bg-header-dark text-gold-accent font-headline text-headline-lg flex items-center justify-center border-2 border-success shrink-0">LA</span>
+              <div>
+                <span class="px-gutter-sm py-0.5 rounded-full bg-success text-on-success font-label text-label-sm">ATLETA B</span>
+                <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-card-surface pt-gutter-xs">Lucas Andrade (#10)</h2>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-text-muted">Sub-11 · MEI · Pé Esquerdo</span>
+              </div>
+            </div>
+            <span class="px-gutter-sm py-0.5 rounded-full bg-success text-on-success font-label text-label-sm">Apto</span>
+          </div>
+          <div class="grid grid-cols-4 gap-gutter-sm text-center bg-surface-subtle rounded p-gutter-sm">
+            <div><span class="font-label text-label-sm text-text-muted block">Altura</span><span class="font-title text-title-sm tabular-nums">149,5 cm</span></div>
+            <div><span class="font-label text-label-sm text-text-muted block">Peso</span><span class="font-title text-title-sm tabular-nums">40,2 kg</span></div>
+            <div><span class="font-label text-label-sm text-text-muted block">G+A</span><span class="font-title text-title-sm tabular-nums">55</span></div>
+            <div><span class="font-label text-label-sm text-text-muted block">Nota</span><span class="font-title text-title-sm tabular-nums">8,1</span></div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Overlaid Radar (5 cols) + Dual Metric Comparison Bars (7 cols) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
+
+        <!-- Overlaid Radar Chart -->
+        <article class="lg:col-span-5 bg-card-surface border border-border-subtle rounded-md p-gutter-xl shadow-sm flex flex-col justify-between gap-gutter-md">
+          <header class="border-b border-border-subtle pb-gutter-sm flex items-center justify-between">
+            <div>
+              <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-card-surface">Radar Comparativo</h2>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-text-muted">Percentual na categoria Sub-11</p>
+            </div>
+            <div class="flex items-center gap-gutter-sm">
+              <span class="inline-flex items-center gap-gutter-xs font-label text-label-sm text-on-card-surface">
+                <span class="w-2.5 h-2.5 rounded-full bg-gold-accent border border-header-dark"></span>Tiago
+              </span>
+              <span class="inline-flex items-center gap-gutter-xs font-label text-label-sm text-success">
+                <span class="w-2.5 h-2.5 rounded-full bg-success"></span>Lucas
+              </span>
+            </div>
+          </header>
+
+          <svg viewBox="0 0 320 260" class="w-full max-w-xs mx-auto h-auto" role="img" aria-label="Gráfico radar comparando Tiago Uzêda e Lucas Andrade">
+            <polygon points="160,36 241,83 241,177 160,224 79,177 79,83" fill="#F3F4F6" stroke="#C5C6C8" stroke-width="1"></polygon>
+            <polygon points="160,83 200.5,106.5 200.5,153.5 160,177 119.5,153.5 119.5,106.5" fill="none" stroke="#E1E2E4" stroke-width="1"></polygon>
+            <line x1="160" y1="130" x2="160" y2="36" stroke="#C5C6C8" stroke-width="1"></line>
+            <line x1="160" y1="130" x2="241" y2="83" stroke="#C5C6C8" stroke-width="1"></line>
+            <line x1="160" y1="130" x2="241" y2="177" stroke="#C5C6C8" stroke-width="1"></line>
+            <line x1="160" y1="130" x2="160" y2="224" stroke="#C5C6C8" stroke-width="1"></line>
+            <line x1="160" y1="130" x2="79" y2="177" stroke="#C5C6C8" stroke-width="1"></line>
+            <line x1="160" y1="130" x2="79" y2="83" stroke="#C5C6C8" stroke-width="1"></line>
+
+            <!-- Athlete B: Lucas Andrade (Green) -->
+            <polygon points="160,74 234,87 204,155 160,188 102,163 86,88" fill="#006D30" fill-opacity="0.18" stroke="#006D30" stroke-width="2" stroke-dasharray="4 3"></polygon>
+
+            <!-- Athlete A: Tiago Uzêda (Gold) -->
+            <polygon points="160,44.5 223.2,93.3 215.1,162.0 160,180.8 88.7,171.4 92.0,90.5" fill="#F2C811" fill-opacity="0.35" stroke="#111827" stroke-width="2.5"></polygon>
+
+            <text x="160" y="22" text-anchor="middle" fill="#111827" font-family="Archivo, sans-serif" font-size="11" font-weight="700">Gols</text>
+            <text x="250" y="79" text-anchor="start" fill="#111827" font-family="Lato, sans-serif" font-size="10" font-weight="700">Chances</text>
+            <text x="250" y="185" text-anchor="start" fill="#111827" font-family="Lato, sans-serif" font-size="10" font-weight="700">Aéreas</text>
+            <text x="160" y="244" text-anchor="middle" fill="#111827" font-family="Lato, sans-serif" font-size="10" font-weight="700">Defensivas</text>
+            <text x="70" y="185" text-anchor="end" fill="#111827" font-family="Lato, sans-serif" font-size="10" font-weight="700">Chutes</text>
+            <text x="70" y="79" text-anchor="end" fill="#111827" font-family="Lato, sans-serif" font-size="10" font-weight="700">Toques</text>
+          </svg>
+        </article>
+
+        <!-- Head-to-Head Metrics Table -->
+        <article class="lg:col-span-7 bg-card-surface border border-border-subtle rounded-md p-gutter-xl shadow-sm flex flex-col gap-gutter-md">
+          <header class="border-b border-border-subtle pb-gutter-sm">
+            <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-card-surface">Comparativo Técnico &amp; Biométrico</h2>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-text-muted">Indicadores diretos de produção ofensiva, maturação e bioimpedância</p>
+          </header>
+
+          <div class="divide-y divide-border-subtle">
+            <div class="py-gutter-sm grid grid-cols-3 items-center text-center">
+              <span class="font-mono text-mono-sm text-on-gold-soft bg-gold-soft py-gutter-xs rounded tabular-nums">63 gols</span>
+              <span class="font-label text-label-sm text-text-muted uppercase">Gols na Temporada</span>
+              <span class="font-mono text-mono-sm text-on-card-surface tabular-nums">21 gols</span>
+            </div>
+            <div class="py-gutter-sm grid grid-cols-3 items-center text-center">
+              <span class="font-mono text-mono-sm text-on-card-surface tabular-nums">5 assist.</span>
+              <span class="font-label text-label-sm text-text-muted uppercase">Assistências</span>
+              <span class="font-mono text-mono-sm text-on-success bg-success py-gutter-xs rounded tabular-nums">34 assist.</span>
+            </div>
+            <div class="py-gutter-sm grid grid-cols-3 items-center text-center">
+              <span class="font-mono text-mono-sm text-on-gold-soft bg-gold-soft py-gutter-xs rounded tabular-nums">48,7 xG</span>
+              <span class="font-label text-label-sm text-text-muted uppercase">Gols Esperados (xG)</span>
+              <span class="font-mono text-mono-sm text-on-card-surface tabular-nums">18,4 xG</span>
+            </div>
+            <div class="py-gutter-sm grid grid-cols-3 items-center text-center">
+              <span class="font-mono text-mono-sm text-on-gold-soft bg-gold-soft py-gutter-xs rounded tabular-nums">83,6%</span>
+              <span class="font-label text-label-sm text-text-muted uppercase">Aproveitamento</span>
+              <span class="font-mono text-mono-sm text-on-card-surface tabular-nums">78,8%</span>
+            </div>
+            <div class="py-gutter-sm grid grid-cols-3 items-center text-center">
+              <span class="font-mono text-mono-sm text-on-gold-soft bg-gold-soft py-gutter-xs rounded tabular-nums">152,0 cm (+12)</span>
+              <span class="font-label text-label-sm text-text-muted uppercase">Estatura &amp; Ganho</span>
+              <span class="font-mono text-mono-sm text-on-card-surface tabular-nums">149,5 cm (+9)</span>
+            </div>
+            <div class="py-gutter-sm grid grid-cols-3 items-center text-center">
+              <span class="font-mono text-mono-sm text-on-gold-soft bg-gold-soft py-gutter-xs rounded tabular-nums">10,8% / 19,6 kg</span>
+              <span class="font-label text-label-sm text-text-muted uppercase">% Gordura / MME</span>
+              <span class="font-mono text-mono-sm text-on-card-surface tabular-nums">11,4% / 18,1 kg</span>
+            </div>
+          </div>
+        </article>
+
+      </div>
+    </main>
+  </div>
+
+
+</body></html>

@@ -1,0 +1,211 @@
+import type { ConnectionOptions } from 'bullmq';
+import { Redis, type RedisOptions } from 'ioredis';
+import { env } from '../config/env.ts';
+
+let redisClientInstance: Redis | null = null;
+let redisCooldownUntil = 0;
+let hasLoggedOfflineWarning = false;
+
+const REDIS_COOLDOWN_MS = 30_000;
+
+function buildBaseRedisOptions(forBullMq = false): RedisOptions {
+  const options: RedisOptions = {
+    host: env.REDIS_HOST,
+    port: env.REDIS_PORT,
+    db: env.REDIS_DB,
+    lazyConnect: true,
+    enableReadyCheck: true,
+    connectTimeout: 2500,
+    maxRetriesPerRequest: forBullMq ? null : 1,
+    retryStrategy: (times: number) => {
+      if (forBullMq) {
+        return Math.min(times * 500, 10_000);
+      }
+      // Stop infinite background reconnect loops when Redis is offline in preview/dev
+      if (times >= 2) {
+        redisCooldownUntil = Date.now() + REDIS_COOLDOWN_MS;
+        return null;
+      }
+      return 200;
+    },
+  };
+
+  if (env.REDIS_PASSWORD && !env.REDIS_PASSWORD.includes('CHANGE_ME')) {
+    options.password = env.REDIS_PASSWORD;
+  }
+
+  if (env.REDIS_TLS_ENABLED) {
+    options.tls = { rejectUnauthorized: true };
+  }
+
+  return options;
+}
+
+export function getBullMqConnectionOptions(): ConnectionOptions {
+  if (env.REDIS_URL && !env.REDIS_URL.includes('CHANGE_ME')) {
+    const parsed = new URL(env.REDIS_URL);
+    return {
+      host: parsed.hostname,
+      port: Number(parsed.port || 6379),
+      username: parsed.username || undefined,
+      password: parsed.password || undefined,
+      db: parsed.pathname && parsed.pathname.length > 1 ? Number(parsed.pathname.slice(1)) : 0,
+      maxRetriesPerRequest: null,
+      enableReadyCheck: true,
+      ...(parsed.protocol === 'rediss:' || env.REDIS_TLS_ENABLED
+        ? { tls: { rejectUnauthorized: true } }
+        : {}),
+    };
+  }
+  const base = buildBaseRedisOptions(true);
+  return {
+    host: base.host,
+    port: base.port,
+    password: base.password,
+    db: base.db,
+    maxRetriesPerRequest: null,
+    enableReadyCheck: true,
+    ...(base.tls ? { tls: base.tls } : {}),
+  };
+}
+
+export function getRedisClient(): Redis {
+  if (redisClientInstance && redisClientInstance.status === 'end') {
+    redisClientInstance = null;
+  }
+
+  if (!redisClientInstance) {
+    if (env.REDIS_URL && !env.REDIS_URL.includes('CHANGE_ME')) {
+      redisClientInstance = new Redis(env.REDIS_URL, {
+        lazyConnect: true,
+        connectTimeout: 2500,
+        maxRetriesPerRequest: 1,
+        retryStrategy: (times: number) => {
+          if (times >= 2) {
+            redisCooldownUntil = Date.now() + REDIS_COOLDOWN_MS;
+            return null;
+          }
+          return 200;
+        },
+      });
+    } else {
+      redisClientInstance = new Redis(buildBaseRedisOptions(false));
+    }
+
+    redisClientInstance.on('ready', () => {
+      redisCooldownUntil = 0;
+      hasLoggedOfflineWarning = false;
+    });
+
+    redisClientInstance.on('error', (err) => {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ECONNREFUSED' || err.message.includes('ECONNREFUSED')) {
+        redisCooldownUntil = Date.now() + REDIS_COOLDOWN_MS;
+        if (!hasLoggedOfflineWarning) {
+          hasLoggedOfflineWarning = true;
+          console.warn(
+            `[Redis] Indisponível em ${env.REDIS_HOST}:${env.REDIS_PORT} — operando em modo degradado até reconexão.`,
+          );
+        }
+        return;
+      }
+      console.warn('[Redis]', err.message);
+    });
+  }
+  return redisClientInstance;
+}
+
+export async function ensureRedisConnected(): Promise<Redis> {
+  if (Date.now() < redisCooldownUntil) {
+    throw new Error('Redis em cooldown após falha de conexão.');
+  }
+
+  const client = getRedisClient();
+  if (client.status === 'wait') {
+    await client.connect();
+  }
+  if (client.status !== 'ready' && client.status !== 'connecting' && client.status !== 'connect') {
+    throw new Error(`Redis indisponível (status: ${client.status}).`);
+  }
+  return client;
+}
+
+export async function checkRedisHealth(): Promise<'up' | 'down'> {
+  try {
+    const client = await ensureRedisConnected();
+    const pong = await client.ping();
+    return pong === 'PONG' ? 'up' : 'down';
+  } catch {
+    return 'down';
+  }
+}
+
+export async function closeRedisClient(): Promise<void> {
+  if (redisClientInstance) {
+    await redisClientInstance.quit().catch(() => {
+      redisClientInstance?.disconnect();
+    });
+    redisClientInstance = null;
+  }
+}
+
+// --- Epoch-based analytical KPI caching per club ---
+
+export async function getClubKpiEpoch(clubId: string): Promise<number> {
+  try {
+    const client = await ensureRedisConnected();
+    const raw = await client.get(`kpi:club:${clubId}:epoch`);
+    return raw ? Number(raw) : 1;
+  } catch {
+    return 1;
+  }
+}
+
+export async function bumpClubKpiEpoch(clubId: string): Promise<number> {
+  try {
+    const client = await ensureRedisConnected();
+    return await client.incr(`kpi:club:${clubId}:epoch`);
+  } catch {
+    return 1;
+  }
+}
+
+export async function getCachedJson<T>(key: string): Promise<T | null> {
+  try {
+    const client = await ensureRedisConnected();
+    const raw = await client.get(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setCachedJson(key: string, value: unknown, ttlSeconds = 300): Promise<void> {
+  try {
+    const client = await ensureRedisConnected();
+    await client.set(key, JSON.stringify(value), 'EX', ttlSeconds);
+  } catch {
+    // Cache write failures never break primary API flow
+  }
+}
+
+export async function isTokenRevokedInCache(uid: string, tokenIatSeconds: number): Promise<boolean> {
+  try {
+    const client = await ensureRedisConnected();
+    const revokedAfterStr = await client.get(`auth:revoked_after:${uid}`);
+    if (!revokedAfterStr) return false;
+    return tokenIatSeconds <= Number(revokedAfterStr);
+  } catch {
+    return false;
+  }
+}
+
+export async function markUserTokensRevokedInCache(uid: string, ttlSeconds = 3600): Promise<void> {
+  try {
+    const client = await ensureRedisConnected();
+    const nowSec = Math.floor(Date.now() / 1000);
+    await client.set(`auth:revoked_after:${uid}`, String(nowSec), 'EX', ttlSeconds);
+  } catch {
+    // Non-fatal
+  }
+}

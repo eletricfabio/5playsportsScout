@@ -1,0 +1,197 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>5playsports Scoult — Detalhe da Partida</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'header-dark': '#111827',
+        'on-header-dark': '#FFFFFF',
+        'gold-accent': '#F2C811',
+        'on-gold-accent': '#111827',
+        'gold-soft': '#FFF0C7',
+        'on-gold-soft': '#3B2F00',
+        'canvas-bg': '#F3F4F6',
+        'on-canvas-bg': '#111827',
+        'card-surface': '#FFFFFF',
+        'on-card-surface': '#111827',
+        'surface-subtle': '#F0F1F3',
+        'on-surface-subtle': '#191C1E',
+        'border-subtle': '#E1E2E4',
+        'border-strong': '#C5C6C8',
+        'text-secondary': '#444749',
+        'text-muted': '#5C5F60',
+        'pitch-turf': '#15803D',
+        'on-pitch-turf': '#FFFFFF',
+        'pitch-light': '#228844',
+        'success': '#006D30',
+        'on-success': '#FFFFFF',
+        'warning': '#D97706',
+        'on-warning': '#2A2A2A',
+        'warning-bg': '#FFEDE3',
+        'on-warning-bg': '#4D2600',
+        'danger': '#BF0715',
+        'on-danger': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '20px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Archivo"', 'sans-serif'],
+        'headline': ['"Archivo"', 'sans-serif'],
+        'title': ['"Archivo"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Lato"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&amp;family=Lato:wght@400;700&amp;family=Source+Code+Pro:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-canvas-bg text-on-canvas-bg font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Contextual Sub-Screen Header -->
+    <header class="bg-header-dark text-on-header-dark border-b-4 border-gold-accent sticky top-0 z-30">
+      <div class="max-w-6xl mx-auto px-gutter-xl py-gutter-md flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-md">
+          <a href="../scout-partidas-desktop/ScoutPartidasDesktop.html" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-surface-subtle text-on-surface-subtle font-label text-label-sm hover:bg-border-subtle">
+            <span class="material-symbols-outlined text-title-sm" aria-hidden="true">arrow_back</span>
+            <span>Voltar ao Scout</span>
+          </a>
+          <div>
+            <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-header-dark">5Play Base 4 x 1 Atlético Salvador</h1>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-border-strong tabular-nums">18/10/2026 · Copa Metropolitana Sub-11 · Dados ilustrativos</span>
+          </div>
+        </div>
+        <span class="px-gutter-md py-gutter-xs rounded-full bg-gold-accent text-on-gold-accent font-mono text-mono-sm tabular-nums">Nota 9,1 · Destaque</span>
+      </div>
+    </header>
+
+    <main class="flex-1 max-w-6xl w-full mx-auto px-gutter-xl py-gutter-xl flex flex-col gap-gutter-lg">
+
+      <!-- Match KPI Summary -->
+      <section class="grid grid-cols-2 sm:grid-cols-5 gap-gutter-md">
+        <div class="bg-card-surface border border-border-subtle rounded-md p-gutter-md shadow-sm">
+          <span class="font-label text-label-sm text-text-muted uppercase block">Minutagem</span>
+          <span class="font-headline text-headline-lg text-on-card-surface tabular-nums">50&#39;</span>
+          <span class="font-body text-body-sm text-text-muted">CA · Titular</span>
+        </div>
+        <div class="bg-gold-soft border border-gold-accent rounded-md p-gutter-md shadow-sm">
+          <span class="font-label text-label-sm text-on-gold-soft uppercase block">Gols</span>
+          <span class="font-headline text-headline-lg text-on-gold-soft tabular-nums">2</span>
+          <span class="font-body text-body-sm text-on-gold-soft tabular-nums">xG 0,84</span>
+        </div>
+        <div class="bg-card-surface border border-border-subtle rounded-md p-gutter-md shadow-sm">
+          <span class="font-label text-label-sm text-text-muted uppercase block">Assistências</span>
+          <span class="font-headline text-headline-lg text-on-card-surface tabular-nums">1</span>
+          <span class="font-body text-body-sm text-text-muted tabular-nums">xA 0,36</span>
+        </div>
+        <div class="bg-card-surface border border-border-subtle rounded-md p-gutter-md shadow-sm">
+          <span class="font-label text-label-sm text-text-muted uppercase block">Chutes (No Gol)</span>
+          <span class="font-headline text-headline-lg text-on-card-surface tabular-nums">5 (4)</span>
+          <span class="font-body text-body-sm text-success tabular-nums">80% precisão</span>
+        </div>
+        <div class="bg-card-surface border border-border-subtle rounded-md p-gutter-md shadow-sm">
+          <span class="font-label text-label-sm text-text-muted uppercase block">Toques / Dribles</span>
+          <span class="font-headline text-headline-lg text-on-card-surface tabular-nums">34 / 4</span>
+          <span class="font-body text-body-sm text-text-muted tabular-nums">75% dribles certos</span>
+        </div>
+      </section>
+
+      <!-- Timeline & Match Shot Map -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
+        <article class="lg:col-span-6 bg-card-surface border border-border-subtle rounded-md p-gutter-xl shadow-sm flex flex-col gap-gutter-md">
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-card-surface border-b border-border-subtle pb-gutter-sm">Linha do Tempo do Atleta</h2>
+          <div class="flex flex-col gap-gutter-sm">
+            <div class="p-gutter-sm rounded bg-gold-soft border border-gold-accent flex items-center justify-between">
+              <div>
+                <span class="font-label text-label-lg text-on-gold-soft block">12&#39; · Gol (Pé direito, dentro da área)</span>
+                <span class="font-body text-body-sm text-on-gold-soft">Contra-ataque rápido · xG 0,42 / xGOT 0,68</span>
+              </div>
+              <span class="px-gutter-sm py-0.5 rounded-full bg-header-dark text-gold-accent font-label text-label-sm">GOL</span>
+            </div>
+            <div class="p-gutter-sm rounded bg-surface-subtle border border-border-subtle flex items-center justify-between">
+              <div>
+                <span class="font-label text-label-lg text-on-card-surface block">29&#39; · Assistência</span>
+                <span class="font-body text-body-sm text-text-muted">Passe em profundidade para ponta direita</span>
+              </div>
+              <span class="px-gutter-sm py-0.5 rounded-full bg-success text-on-success font-label text-label-sm">ASSIS</span>
+            </div>
+            <div class="p-gutter-sm rounded bg-gold-soft border border-gold-accent flex items-center justify-between">
+              <div>
+                <span class="font-label text-label-lg text-on-gold-soft block">41&#39; · Gol (Cabeceio, escanteio)</span>
+                <span class="font-body text-body-sm text-on-gold-soft">Primeiro pau · xG 0,28 / xGOT 0,51</span>
+              </div>
+              <span class="px-gutter-sm py-0.5 rounded-full bg-header-dark text-gold-accent font-label text-label-sm">GOL</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="lg:col-span-6 bg-card-surface border border-border-subtle rounded-md p-gutter-xl shadow-sm flex flex-col gap-gutter-md">
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-card-surface border-b border-border-subtle pb-gutter-sm">Mapa de Chutes na Partida</h2>
+          <svg viewBox="0 0 320 175" class="w-full h-auto rounded border border-border-strong" role="img" aria-label="Mapa de chutes da partida">
+            <rect x="0" y="0" width="320" height="175" rx="6" fill="#15803D"></rect>
+            <rect x="16" y="12" width="288" height="151" fill="none" stroke="#FFFFFF" stroke-width="1.5" opacity="0.85"></rect>
+            <rect x="128" y="6" width="64" height="6" fill="#FFFFFF" opacity="0.9"></rect>
+            <rect x="86" y="12" width="148" height="70" fill="none" stroke="#FFFFFF" stroke-width="1.5" opacity="0.85"></rect>
+            <circle cx="148" cy="46" r="7" fill="#F2C811" stroke="#111827" stroke-width="2"></circle>
+            <circle cx="174" cy="38" r="7" fill="#F2C811" stroke="#111827" stroke-width="2"></circle>
+            <circle cx="122" cy="64" r="5" fill="#FFFFFF" stroke="#111827" stroke-width="1.5"></circle>
+            <circle cx="198" cy="58" r="5" fill="#FFFFFF" stroke="#111827" stroke-width="1.5"></circle>
+            <circle cx="160" cy="96" r="5" fill="#FFFFFF" stroke="#111827" stroke-width="1.5"></circle>
+          </svg>
+        </article>
+      </div>
+    </main>
+  </div>
+
+
+</body></html>

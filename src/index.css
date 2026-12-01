@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+@theme {
+  --color-header-dark: #111827;
+  --color-on-header-dark: #FFFFFF;
+  --color-gold-accent: #F2C811;
+  --color-on-gold-accent: #111827;
+  --color-gold-soft: #FFF0C7;
+  --color-on-gold-soft: #3B2F00;
+  --color-canvas-bg: #F3F4F6;
+  --color-on-canvas-bg: #111827;
+  --color-card-surface: #FFFFFF;
+  --color-on-card-surface: #111827;
+  --color-surface-subtle: #F0F1F3;
+  --color-on-surface-subtle: #191C1E;
+  --color-border-subtle: #E1E2E4;
+  --color-border-strong: #C5C6C8;
+  --color-text-secondary: #444749;
+  --color-text-muted: #5C5F60;
+  --color-bi-blue: #1D4ED8;
+  --color-bi-blue-soft: #EFF6FF;
+  --color-pitch-turf: #15803D;
+  --color-success: #006D30;
+  --color-success-bg: #ECFDF5;
+  --color-warning: #D97706;
+  --color-warning-bg: #FFEDE3;
+  --color-on-warning-bg: #4D2600;
+  --color-danger: #BF0715;
+  --color-danger-bg: #FEF2F2;
+
+  --font-display: "Archivo", sans-serif;
+  --font-body: "Lato", sans-serif;
+  --font-mono: "Source Code Pro", monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-body);
+    background-color: var(--color-canvas-bg);
+    color: var(--color-on-canvas-bg);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}

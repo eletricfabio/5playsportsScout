@@ -1,0 +1,227 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>5playsports Scoult — Cadastro Completo &amp; Pendências</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'header-dark': '#111827',
+        'on-header-dark': '#FFFFFF',
+        'gold-accent': '#F2C811',
+        'on-gold-accent': '#111827',
+        'gold-soft': '#FFF0C7',
+        'on-gold-soft': '#3B2F00',
+        'canvas-bg': '#F3F4F6',
+        'on-canvas-bg': '#111827',
+        'card-surface': '#FFFFFF',
+        'on-card-surface': '#111827',
+        'surface-subtle': '#F0F1F3',
+        'on-surface-subtle': '#191C1E',
+        'border-subtle': '#E1E2E4',
+        'border-strong': '#C5C6C8',
+        'text-secondary': '#444749',
+        'text-muted': '#5C5F60',
+        'pitch-turf': '#15803D',
+        'on-pitch-turf': '#FFFFFF',
+        'pitch-light': '#228844',
+        'success': '#006D30',
+        'on-success': '#FFFFFF',
+        'warning': '#D97706',
+        'on-warning': '#2A2A2A',
+        'warning-bg': '#FFEDE3',
+        'on-warning-bg': '#4D2600',
+        'danger': '#BF0715',
+        'on-danger': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '20px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Archivo"', 'sans-serif'],
+        'headline': ['"Archivo"', 'sans-serif'],
+        'title': ['"Archivo"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Lato"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&amp;family=Lato:wght@400;700&amp;family=Source+Code+Pro:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-canvas-bg text-on-canvas-bg font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Contextual Sub-Screen Header -->
+    <header class="bg-header-dark text-on-header-dark border-b-4 border-gold-accent sticky top-0 z-30">
+      <div class="max-w-5xl mx-auto px-gutter-xl py-gutter-md flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-md">
+          <a href="../perfil-atleta-desktop/PerfilAtletaDesktop.html" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-surface-subtle text-on-surface-subtle font-label text-label-sm hover:bg-border-subtle">
+            <span class="material-symbols-outlined text-title-sm" aria-hidden="true">arrow_back</span>
+            <span>Voltar ao Perfil</span>
+          </a>
+          <div>
+            <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-header-dark">Cadastro Completo — Tiago Uzêda</h1>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-border-strong">Prontuário federativo, LGPD e campos pendentes</span>
+          </div>
+        </div>
+        <button type="button" onclick="salvarCadastro()" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-gold-accent text-on-gold-accent font-label text-label-lg hover:opacity-90">
+          <span class="material-symbols-outlined text-title-sm" aria-hidden="true">save</span>
+          <span>Salvar alterações</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="flex-1 max-w-5xl w-full mx-auto px-gutter-xl py-gutter-xl flex flex-col gap-gutter-lg">
+
+      <!-- Dados Pessoais e Vínculo -->
+      <article class="bg-card-surface border border-border-subtle rounded-md p-gutter-xl shadow-sm flex flex-col gap-gutter-md">
+        <header class="border-b border-border-subtle pb-gutter-sm">
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-card-surface">Dados Pessoais &amp; Vínculo</h2>
+        </header>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="cad-nome" class="font-label text-label-sm text-text-muted">Nome completo</label>
+            <input id="cad-nome" type="text" value="Tiago Uzêda" class="rounded border border-border-strong bg-surface-subtle text-on-surface-subtle font-body text-body-md py-gutter-xs px-gutter-sm">
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="cad-apelido" class="font-label text-label-sm text-text-muted">Apelido / Camisa</label>
+            <input id="cad-apelido" type="text" value="T. Uzêda · #09" class="rounded border border-border-strong bg-surface-subtle text-on-surface-subtle font-body text-body-md py-gutter-xs px-gutter-sm">
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="cad-nasc" class="font-label text-label-sm text-text-muted">Data de nascimento</label>
+            <input id="cad-nasc" type="text" value="24/11/2015 (10a 4m)" class="rounded border border-border-strong bg-surface-subtle text-on-surface-subtle font-mono text-mono-sm py-gutter-xs px-gutter-sm tabular-nums">
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="cad-pais" class="font-label text-label-sm text-text-muted">País</label>
+            <input id="cad-pais" type="text" value="Brasil" class="rounded border border-border-strong bg-surface-subtle text-on-surface-subtle font-body text-body-md py-gutter-xs px-gutter-sm">
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="cad-pe" class="font-label text-label-sm text-text-muted">Pé dominante</label>
+            <select id="cad-pe" class="rounded border border-border-strong bg-surface-subtle text-on-surface-subtle font-body text-body-md py-gutter-xs px-gutter-sm">
+              <option selected>Direito</option>
+              <option>Esquerdo</option>
+              <option>Ambidestro</option>
+            </select>
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="cad-contrato" class="font-label text-label-sm text-text-muted">Fim do contrato / Vínculo</label>
+            <input id="cad-contrato" type="text" value="31/12/2027" class="rounded border border-border-strong bg-surface-subtle text-on-surface-subtle font-mono text-mono-sm py-gutter-xs px-gutter-sm tabular-nums">
+          </div>
+        </div>
+      </article>
+
+      <!-- Responsável Legal, Documentos & LGPD -->
+      <article class="bg-card-surface border border-border-subtle rounded-md p-gutter-xl shadow-sm flex flex-col gap-gutter-md">
+        <header class="border-b border-border-subtle pb-gutter-sm flex items-center justify-between">
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-card-surface">Responsável Legal, Documentos &amp; LGPD</h2>
+          <span class="px-gutter-sm py-0.5 rounded-full bg-success text-on-success font-label text-label-sm">Conformidade Ativa</span>
+        </header>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="cad-resp" class="font-label text-label-sm text-text-muted">Responsável legal</label>
+            <input id="cad-resp" type="text" value="Carlos Uzêda (Pai)" class="rounded border border-border-strong bg-surface-subtle text-on-surface-subtle font-body text-body-md py-gutter-xs px-gutter-sm">
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="cad-docs" class="font-label text-label-sm text-text-muted">Documentos anexados</label>
+            <input id="cad-docs" type="text" value="RG, CPF, Certidão e Atestado Médico" class="rounded border border-border-strong bg-surface-subtle text-on-surface-subtle font-body text-body-md py-gutter-xs px-gutter-sm">
+          </div>
+        </div>
+        <label class="flex items-center gap-gutter-sm p-gutter-md rounded bg-surface-subtle border border-border-subtle">
+          <input type="checkbox" checked class="rounded border-border-strong text-header-dark focus:ring-gold-accent">
+          <span class="font-body text-body-md text-on-card-surface">Termo LGPD assinado pelo responsável legal para tratamento de dados esportivos e biométricos.</span>
+        </label>
+      </article>
+
+      <!-- Pendências de Maturação -->
+      <article class="bg-card-surface border-2 border-warning rounded-md p-gutter-xl shadow-sm flex flex-col gap-gutter-md">
+        <header class="border-b border-border-subtle pb-gutter-sm flex items-center justify-between">
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-card-surface">Completar Pendências de Maturação (4)</h2>
+          <span class="px-gutter-sm py-0.5 rounded-full bg-warning-bg text-on-warning-bg font-label text-label-sm">Ação necessária</span>
+        </header>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="pend-data" class="font-label text-label-sm text-on-warning-bg">1. Data da medição atual (152,0 cm)</label>
+            <input id="pend-data" type="date" class="rounded border border-warning bg-warning-bg text-on-warning-bg font-mono text-mono-sm py-gutter-xs px-gutter-sm">
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="pend-peso" class="font-label text-label-sm text-on-warning-bg">2. Peso atual (kg)</label>
+            <input id="pend-peso" type="text" placeholder="Ex.: 42,8" class="rounded border border-warning bg-warning-bg text-on-warning-bg font-mono text-mono-sm py-gutter-xs px-gutter-sm">
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="pend-tanner" class="font-label text-label-sm text-on-warning-bg">3. Estágio puberal (Tanner)</label>
+            <select id="pend-tanner" class="rounded border border-warning bg-warning-bg text-on-warning-bg font-body text-body-md py-gutter-xs px-gutter-sm">
+              <option value>Selecionar estágio...</option>
+              <option>Estágio I (Pré-puberal)</option>
+              <option>Estágio II (Início puberal)</option>
+              <option>Estágio III</option>
+            </select>
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="pend-prof" class="font-label text-label-sm text-on-warning-bg">4. Profissional responsável</label>
+            <input id="pend-prof" type="text" placeholder="Nome / CREF ou CRM" class="rounded border border-warning bg-warning-bg text-on-warning-bg font-body text-body-md py-gutter-xs px-gutter-sm">
+          </div>
+        </div>
+        <span id="cad-feedback" class="font-body text-body-sm text-text-muted">Preencha os 4 campos acima para zerar o alerta no perfil.</span>
+      </article>
+    </main>
+  </div>
+
+  <script>
+    function salvarCadastro() {
+      var fb = document.getElementById('cad-feedback');
+      if (fb) {
+        fb.textContent = 'Alterações e pendências salvas com sucesso!';
+        fb.className = 'font-label text-label-sm text-success';
+      }
+    }
+  </script>
+
+
+</body></html>

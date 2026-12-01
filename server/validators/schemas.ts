@@ -1,0 +1,529 @@
+import { z } from 'zod';
+import {
+  APTITUDE_STATUSES,
+  AUDIT_ACTIONS,
+  CAREER_TIERS,
+  DOCUMENT_TYPES,
+  DOMINANT_FEET,
+  FINISHING_TYPES,
+  GROWTH_RECORD_TYPES,
+  IMPORT_TYPES,
+  INJURY_DISCHARGE_STATUSES,
+  LGPD_CONSENT_STATUSES,
+  MATCH_CONTEXTS,
+  MATCH_OUTCOMES,
+  MATCH_PHASES,
+  PITCH_ZONES,
+  RBAC_ROLES,
+  SHOOTING_LEGS,
+  SHOT_OUTCOMES,
+  TACTICAL_POSITIONS,
+  VERIFICATION_STATUSES,
+} from '../types/domain.ts';
+
+const dateOnlySchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Data deve estar no formato YYYY-MM-DD.');
+
+const isoDateTimeSchema = z.string().datetime({ offset: true }).or(z.string().datetime());
+
+const booleanQuerySchema = z
+  .enum(['true', 'false', '1', '0'])
+  .transform((v) => v === 'true' || v === '1');
+
+export const uuidParamSchema = (key: string) =>
+  z.object({
+    [key]: z.string().uuid(`Identificador ${key} inválido.`),
+  });
+
+export const athleteIdParamSchema = z.object({
+  athleteId: z.string().uuid('Identificador athleteId inválido.'),
+});
+
+export const athleteChildIdParamSchema = (childKey: string) =>
+  z.object({
+    athleteId: z.string().uuid('Identificador athleteId inválido.'),
+    [childKey]: z.string().uuid(`Identificador ${childKey} inválido.`),
+  });
+
+export const matchEventParamSchema = z.object({
+  matchId: z.string().uuid('Identificador matchId inválido.'),
+  eventId: z.string().uuid('Identificador eventId inválido.'),
+});
+
+export const paginationQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+
+// --- Users & Memberships ---
+
+export const updateProfileSchema = z.object({
+  fullName: z.string().trim().min(2).max(160).optional(),
+  professionalRegister: z.string().trim().max(60).nullable().optional(),
+  phone: z.string().trim().max(32).nullable().optional(),
+});
+
+export const grantMembershipSchema = z.object({
+  userId: z.string().uuid(),
+  categoryId: z.string().uuid().nullable().optional().default(null),
+  role: z.enum(RBAC_ROLES),
+});
+
+// --- Athletes, Guardians, LGPD, Documents ---
+
+export const listAthletesQuerySchema = paginationQuerySchema.extend({
+  categoryId: z.string().uuid().optional(),
+  position: z.enum(TACTICAL_POSITIONS).optional(),
+  search: z.string().trim().max(100).optional(),
+  isFollowed: booleanQuerySchema.optional(),
+  activeOnly: booleanQuerySchema.optional(),
+});
+
+export const createAthleteSchema = z
+  .object({
+    primaryCategoryId: z.string().uuid().nullable().optional(),
+    externalCode: z.string().trim().min(1).max(32),
+    fullName: z.string().trim().min(2).max(180),
+    shirtName: z.string().trim().max(60).nullable().optional(),
+    jerseyNumber: z.number().int().min(1).max(99).nullable().optional(),
+    birthDate: dateOnlySchema,
+    nationality: z.string().trim().min(2).max(80).optional(),
+    dominantFoot: z.enum(DOMINANT_FEET).optional(),
+    primaryPosition: z.enum(TACTICAL_POSITIONS),
+    secondaryPosition: z.enum(TACTICAL_POSITIONS).nullable().optional(),
+    bondType: z.string().trim().max(80).nullable().optional(),
+    contractEndDate: dateOnlySchema.nullable().optional(),
+    photoStorageKey: z.string().trim().max(500).nullable().optional(),
+    isFollowed: z.boolean().optional(),
+  })
+  .refine(
+    (data) => !data.secondaryPosition || data.secondaryPosition !== data.primaryPosition,
+    {
+      message: 'A posição secundária deve ser diferente da posição primária.',
+      path: ['secondaryPosition'],
+    },
+  );
+
+export const updateAthleteSchema = z
+  .object({
+    primaryCategoryId: z.string().uuid().nullable().optional(),
+    fullName: z.string().trim().min(2).max(180).optional(),
+    shirtName: z.string().trim().max(60).nullable().optional(),
+    jerseyNumber: z.number().int().min(1).max(99).nullable().optional(),
+    birthDate: dateOnlySchema.optional(),
+    nationality: z.string().trim().min(2).max(80).optional(),
+    dominantFoot: z.enum(DOMINANT_FEET).optional(),
+    primaryPosition: z.enum(TACTICAL_POSITIONS).optional(),
+    secondaryPosition: z.enum(TACTICAL_POSITIONS).nullable().optional(),
+    bondType: z.string().trim().max(80).nullable().optional(),
+    contractEndDate: dateOnlySchema.nullable().optional(),
+    photoStorageKey: z.string().trim().max(500).nullable().optional(),
+    isFollowed: z.boolean().optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine(
+    (data) =>
+      !data.primaryPosition ||
+      !data.secondaryPosition ||
+      data.secondaryPosition !== data.primaryPosition,
+    {
+      message: 'A posição secundária deve ser diferente da posição primária.',
+      path: ['secondaryPosition'],
+    },
+  );
+
+export const createGuardianSchema = z.object({
+  userId: z.string().uuid().nullable().optional(),
+  fullName: z.string().trim().min(2).max(160),
+  relationship: z.string().trim().min(2).max(40),
+  cpf: z.string().trim().min(11).max(14).optional(),
+  email: z.string().email().max(160).nullable().optional(),
+  phone: z.string().trim().max(32).nullable().optional(),
+  isPrimaryLegalGuardian: z.boolean().optional().default(true),
+});
+
+export const createLgpdConsentSchema = z.object({
+  guardianId: z.string().uuid(),
+  status: z.enum(LGPD_CONSENT_STATUSES).default('ativo'),
+  consentVersion: z.string().trim().min(1).max(30),
+  scopeSportAnalytics: z.boolean().default(true),
+  scopeBiometricsGrowth: z.boolean().default(true),
+  scopeMedicalAnamnesis: z.boolean().default(false),
+  scopeMediaPhoto: z.boolean().default(false),
+  signedAt: isoDateTimeSchema.nullable().optional(),
+  validUntil: dateOnlySchema.nullable().optional(),
+  termStorageKey: z.string().trim().max(500).nullable().optional(),
+});
+
+export const revokeLgpdConsentSchema = z.object({
+  reason: z.string().trim().min(5).max(500),
+});
+
+export const createDocumentSchema = z.object({
+  documentType: z.enum(DOCUMENT_TYPES),
+  title: z.string().trim().min(2).max(140),
+  storageKey: z.string().trim().min(3).max(500),
+  mimeType: z.string().trim().min(3).max(100),
+  fileSizeBytes: z.number().int().positive(),
+  checksumSha256: z.string().regex(/^[a-f0-9]{64}$/i, 'SHA-256 inválido.'),
+  issuedAt: dateOnlySchema.nullable().optional(),
+  expiresAt: dateOnlySchema.nullable().optional(),
+});
+
+export const verifyDocumentSchema = z.object({
+  status: z.enum(VERIFICATION_STATUSES),
+  rejectionReason: z.string().trim().max(500).nullable().optional(),
+});
+
+// --- Career & Trophies ---
+
+export const listCareerQuerySchema = z.object({
+  careerTier: z.enum(CAREER_TIERS).optional(),
+});
+
+export const createCareerSpellSchema = z
+  .object({
+    careerTier: z.enum(CAREER_TIERS),
+    teamName: z.string().trim().min(2).max(160),
+    teamShortCode: z.string().trim().max(12).nullable().optional(),
+    country: z.string().trim().min(2).max(80).optional(),
+    startDate: dateOnlySchema,
+    endDate: dateOnlySchema.nullable().optional(),
+    isCurrent: z.boolean().optional().default(false),
+    matchesPlayed: z.number().int().min(0).optional().default(0),
+    goalsScored: z.number().int().min(0).optional().default(0),
+    notes: z.string().trim().max(1000).nullable().optional(),
+  })
+  .refine((d) => !(d.isCurrent && d.endDate), {
+    message: 'Passagem atual não pode possuir data de encerramento.',
+    path: ['endDate'],
+  })
+  .refine((d) => !d.endDate || d.endDate >= d.startDate, {
+    message: 'endDate deve ser maior ou igual a startDate.',
+    path: ['endDate'],
+  });
+
+export const updateCareerSpellSchema = z.object({
+  careerTier: z.enum(CAREER_TIERS).optional(),
+  teamName: z.string().trim().min(2).max(160).optional(),
+  teamShortCode: z.string().trim().max(12).nullable().optional(),
+  country: z.string().trim().min(2).max(80).optional(),
+  startDate: dateOnlySchema.optional(),
+  endDate: dateOnlySchema.nullable().optional(),
+  isCurrent: z.boolean().optional(),
+  matchesPlayed: z.number().int().min(0).optional(),
+  goalsScored: z.number().int().min(0).optional(),
+  notes: z.string().trim().max(1000).nullable().optional(),
+});
+
+export const createTrophySchema = z.object({
+  entityName: z.string().trim().min(2).max(160),
+  entityShortCode: z.string().trim().max(12).nullable().optional(),
+  entityCountry: z.string().trim().min(2).max(80).optional(),
+  entityKind: z.string().trim().min(2).max(60).optional(),
+  competitionName: z.string().trim().min(2).max(180),
+  categoryLabel: z.string().trim().max(60).nullable().optional(),
+  yearsWon: z.array(z.number().int().min(1950).max(2100)).min(1),
+  notes: z.string().trim().max(1000).nullable().optional(),
+});
+
+// --- Matches Scout & Finishing Events ---
+
+export const listMatchesQuerySchema = paginationQuerySchema.extend({
+  seasonYear: z.coerce.number().int().min(2000).max(2100).optional(),
+  categoryId: z.string().uuid().optional(),
+  teamPlayedName: z.string().trim().max(160).optional(),
+  competitionName: z.string().trim().max(180).optional(),
+  matchContext: z.enum(MATCH_CONTEXTS).optional(),
+  matchPhase: z.enum(MATCH_PHASES).optional(),
+  isKnockout: booleanQuerySchema.optional(),
+  isWo: booleanQuerySchema.optional(),
+  isAggregated: booleanQuerySchema.optional(),
+  fromDate: dateOnlySchema.optional(),
+  toDate: dateOnlySchema.optional(),
+});
+
+export const scoutMetricsQuerySchema = z.object({
+  seasonYear: z.coerce.number().int().min(2000).max(2100).optional(),
+  categoryId: z.string().uuid().optional(),
+  teamPlayedName: z.string().trim().max(160).optional(),
+  competitionName: z.string().trim().max(180).optional(),
+  matchContext: z.enum(MATCH_CONTEXTS).optional(),
+  isKnockout: booleanQuerySchema.optional(),
+  fromDate: dateOnlySchema.optional(),
+  toDate: dateOnlySchema.optional(),
+});
+
+export const createMatchScoutSchema = z
+  .object({
+    categoryId: z.string().uuid().nullable().optional(),
+    teamPlayedName: z.string().trim().min(2).max(160),
+    matchDate: dateOnlySchema,
+    seasonYear: z.number().int().min(2000).max(2100),
+    competitionName: z.string().trim().min(2).max(180),
+    matchContext: z.enum(MATCH_CONTEXTS).default('competicao'),
+    matchPhase: z.enum(MATCH_PHASES).default('fase_grupos'),
+    isKnockout: z.boolean().default(false),
+    opponentName: z.string().trim().min(2).max(160),
+    goalsFor: z.number().int().min(0).nullable().optional(),
+    goalsAgainst: z.number().int().min(0).nullable().optional(),
+    matchResult: z.enum(MATCH_OUTCOMES).nullable().optional(),
+    isAggregated: z.boolean().default(false),
+    aggregatedMatchCount: z.number().int().min(1).max(200).optional().default(1),
+    isWo: z.boolean().default(false),
+    woReason: z.string().trim().max(400).nullable().optional(),
+    minutesPlayed: z.number().int().min(0).max(600).default(0),
+    isStarter: z.boolean().default(true),
+    positionPlayed: z.enum(TACTICAL_POSITIONS).nullable().optional(),
+    scoutRating: z.number().min(0).max(10).nullable().optional(),
+    goals: z.number().int().min(0).default(0),
+    assists: z.number().int().min(0).default(0),
+    xg: z.number().min(0).nullable().optional(),
+    xgot: z.number().min(0).nullable().optional(),
+    xa: z.number().min(0).nullable().optional(),
+    shotsTotal: z.number().int().min(0).default(0),
+    shotsOnTarget: z.number().int().min(0).default(0),
+    touches: z.number().int().min(0).nullable().optional(),
+    chancesCreated: z.number().int().min(0).nullable().optional(),
+    aerialDuelsWon: z.number().int().min(0).nullable().optional(),
+    defensiveActions: z.number().int().min(0).nullable().optional(),
+    dribblesAttempted: z.number().int().min(0).nullable().optional(),
+    dribblesCompleted: z.number().int().min(0).nullable().optional(),
+    notes: z.string().trim().max(1000).nullable().optional(),
+  })
+  .refine(
+    (d) =>
+      (!d.isAggregated && d.aggregatedMatchCount === 1) ||
+      (d.isAggregated && d.aggregatedMatchCount >= 2),
+    {
+      message: 'Partidas agregadas exigem aggregatedMatchCount >= 2; partida unitária exige 1.',
+      path: ['aggregatedMatchCount'],
+    },
+  )
+  .refine((d) => !d.isWo || ((d.matchResult === 'WO' || d.matchResult === undefined || d.matchResult === null) && d.minutesPlayed === 0), {
+    message: 'Registros W.O. devem ter matchResult = WO e minutesPlayed = 0.',
+    path: ['isWo'],
+  })
+  .refine((d) => d.shotsOnTarget <= d.shotsTotal, {
+    message: 'shotsOnTarget não pode superar shotsTotal.',
+    path: ['shotsOnTarget'],
+  })
+  .refine(
+    (d) =>
+      d.dribblesAttempted === undefined ||
+      d.dribblesAttempted === null ||
+      d.dribblesCompleted === undefined ||
+      d.dribblesCompleted === null ||
+      d.dribblesCompleted <= d.dribblesAttempted,
+    {
+      message: 'dribblesCompleted não pode superar dribblesAttempted.',
+      path: ['dribblesCompleted'],
+    },
+  );
+
+export const createFinishingEventSchema = z.object({
+  minuteOfMatch: z.number().int().min(0).max(130).nullable().optional(),
+  extraMinute: z.number().int().min(0).max(30).default(0),
+  finishingType: z.enum(FINISHING_TYPES).default('bola_rolando'),
+  pitchZone: z.enum(PITCH_ZONES).default('grande_area_centro'),
+  shootingLeg: z.enum(SHOOTING_LEGS).default('direito'),
+  outcome: z.enum(SHOT_OUTCOMES),
+  pitchX: z.number().min(0).max(100).nullable().optional(),
+  pitchY: z.number().min(0).max(100).nullable().optional(),
+  goalTargetX: z.number().min(0).max(100).nullable().optional(),
+  goalTargetY: z.number().min(0).max(100).nullable().optional(),
+  xg: z.number().min(0).max(1).nullable().optional(),
+  xgot: z.number().min(0).max(1).nullable().optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+
+// --- Growth, Escanometria & Bone Age (Nullable Pending Fields Supported) ---
+
+export const listGrowthQuerySchema = paginationQuerySchema.extend({
+  recordType: z.enum(GROWTH_RECORD_TYPES).optional(),
+  pendingOnly: booleanQuerySchema.optional(),
+});
+
+export const createGrowthSchema = z
+  .object({
+    recordType: z.enum(GROWTH_RECORD_TYPES),
+    assessedAt: dateOnlySchema.nullable().optional(),
+    ageChronologicalYears: z.number().min(4).max(25).nullable().optional(),
+    heightCm: z.number().min(80).max(240).nullable().optional(),
+    weightKg: z.number().min(15).max(180).nullable().optional(),
+    tannerStage: z.number().int().min(1).max(5).nullable().optional(),
+    responsibleProfessional: z.string().trim().max(160).nullable().optional(),
+    escanometriaMidCm: z.number().min(30).max(140).nullable().optional(),
+    escanometriaMieCm: z.number().min(30).max(140).nullable().optional(),
+    boneAgeMethod: z.string().trim().max(80).nullable().optional(),
+    boneAgeMinYears: z.number().min(2).max(25).nullable().optional(),
+    boneAgeMaxYears: z.number().min(2).max(25).nullable().optional(),
+    reportDocumentId: z.string().uuid().nullable().optional(),
+    notes: z.string().trim().max(1000).nullable().optional(),
+  })
+  .refine(
+    (d) =>
+      d.heightCm != null ||
+      d.weightKg != null ||
+      d.tannerStage != null ||
+      d.escanometriaMidCm != null ||
+      d.boneAgeMinYears != null ||
+      d.boneAgeMaxYears != null,
+    {
+      message: 'Informe ao menos uma métrica de crescimento, maturação, escanometria ou idade óssea.',
+    },
+  )
+  .refine(
+    (d) =>
+      (d.escanometriaMidCm == null && d.escanometriaMieCm == null) ||
+      (d.escanometriaMidCm != null && d.escanometriaMieCm != null),
+    {
+      message: 'Escanometria MMII exige escanometriaMidCm e escanometriaMieCm preenchidos juntos.',
+      path: ['escanometriaMieCm'],
+    },
+  )
+  .refine(
+    (d) =>
+      d.boneAgeMinYears == null ||
+      d.boneAgeMaxYears == null ||
+      d.boneAgeMaxYears >= d.boneAgeMinYears,
+    {
+      message: 'boneAgeMaxYears deve ser maior ou igual a boneAgeMinYears.',
+      path: ['boneAgeMaxYears'],
+    },
+  );
+
+export const updateGrowthSchema = z
+  .object({
+    recordType: z.enum(GROWTH_RECORD_TYPES).optional(),
+    assessedAt: dateOnlySchema.nullable().optional(),
+    ageChronologicalYears: z.number().min(4).max(25).nullable().optional(),
+    heightCm: z.number().min(80).max(240).nullable().optional(),
+    weightKg: z.number().min(15).max(180).nullable().optional(),
+    tannerStage: z.number().int().min(1).max(5).nullable().optional(),
+    responsibleProfessional: z.string().trim().max(160).nullable().optional(),
+    escanometriaMidCm: z.number().min(30).max(140).nullable().optional(),
+    escanometriaMieCm: z.number().min(30).max(140).nullable().optional(),
+    boneAgeMethod: z.string().trim().max(80).nullable().optional(),
+    boneAgeMinYears: z.number().min(2).max(25).nullable().optional(),
+    boneAgeMaxYears: z.number().min(2).max(25).nullable().optional(),
+    reportDocumentId: z.string().uuid().nullable().optional(),
+    notes: z.string().trim().max(1000).nullable().optional(),
+  })
+  .refine(
+    (d) =>
+      d.boneAgeMinYears == null ||
+      d.boneAgeMaxYears == null ||
+      d.boneAgeMaxYears >= d.boneAgeMinYears,
+    {
+      message: 'boneAgeMaxYears deve ser maior ou igual a boneAgeMinYears.',
+      path: ['boneAgeMaxYears'],
+    },
+  );
+
+// --- Bioimpedance ---
+
+export const createBioimpedanceSchema = z
+  .object({
+    assessedAt: isoDateTimeSchema,
+    equipmentName: z.string().trim().min(2).max(80),
+    fastingHours: z.number().int().min(0).max(24).nullable().optional(),
+    hydrationProtocol: z.string().trim().max(120).nullable().optional(),
+    weightKg: z.number().min(15).max(180),
+    bodyFatPct: z.number().min(2).max(65),
+    skeletalMuscleMassKg: z.number().positive(),
+    fatFreeMassKg: z.number().positive().nullable().optional(),
+    totalBodyWaterLiters: z.number().positive().nullable().optional(),
+    totalBodyWaterPct: z.number().min(25).max(85).nullable().optional(),
+    segmentalSymmetryPct: z.number().min(0).max(100).nullable().optional(),
+    basalMetabolicRateKcal: z.number().int().positive().nullable().optional(),
+    notes: z.string().trim().max(1000).nullable().optional(),
+    segmental: z.object({
+      midLeanKg: z.number().positive(),
+      mieLeanKg: z.number().positive(),
+      msdLeanKg: z.number().positive(),
+      mseLeanKg: z.number().positive(),
+      troncoLeanKg: z.number().positive(),
+      midFatPct: z.number().min(0).max(100).nullable().optional(),
+      mieFatPct: z.number().min(0).max(100).nullable().optional(),
+      msdFatPct: z.number().min(0).max(100).nullable().optional(),
+      mseFatPct: z.number().min(0).max(100).nullable().optional(),
+      troncoFatPct: z.number().min(0).max(100).nullable().optional(),
+    }),
+  })
+  .refine((d) => d.skeletalMuscleMassKg <= d.weightKg, {
+    message: 'Massa muscular esquelética não pode exceder o peso corporal.',
+    path: ['skeletalMuscleMassKg'],
+  })
+  .refine((d) => d.fatFreeMassKg == null || d.fatFreeMassKg <= d.weightKg, {
+    message: 'Massa livre de gordura não pode exceder o peso corporal.',
+    path: ['fatFreeMassKg'],
+  });
+
+// --- Anamnesis & Injuries ---
+
+export const createAnamnesisSchema = z.object({
+  evaluatedAt: dateOnlySchema,
+  aptitudeStatus: z.enum(APTITUDE_STATUSES).default('apto'),
+  aptitudeNotes: z.string().trim().max(1000).nullable().optional(),
+  cardiacErgometricCleared: z.boolean().default(false),
+  ecgEchoDate: dateOnlySchema.nullable().optional(),
+  ecgEchoSummary: z.string().trim().max(1000).nullable().optional(),
+  familyHistory: z.string().trim().max(1000).nullable().optional(),
+  priorSurgeries: z.string().trim().max(1000).nullable().optional(),
+  allergies: z.string().trim().max(500).nullable().optional(),
+  currentComplaints: z.string().trim().max(1000).nullable().optional(),
+  preventionPhysioPlan: z.string().trim().max(1500).nullable().optional(),
+  avgSleepHours: z.number().min(0).max(24).nullable().optional(),
+  sleepQualityPct: z.number().int().min(0).max(100).nullable().optional(),
+  schoolTrainingRoutine: z.string().trim().max(1000).nullable().optional(),
+  dailyHydrationLiters: z.number().min(0).max(15).nullable().optional(),
+  recoveryProtocol: z.string().trim().max(1000).nullable().optional(),
+});
+
+export const createInjurySchema = z
+  .object({
+    anamnesisId: z.string().uuid().nullable().optional(),
+    injuryDescription: z.string().trim().min(3).max(500),
+    anatomicalRegion: z.string().trim().max(100).nullable().optional(),
+    injuryDate: dateOnlySchema,
+    daysOut: z.number().int().min(0).default(0),
+    dischargeStatus: z.enum(INJURY_DISCHARGE_STATUSES).default('em_tratamento'),
+    dischargeDate: dateOnlySchema.nullable().optional(),
+    clinicalNotes: z.string().trim().max(1000).nullable().optional(),
+  })
+  .refine((d) => !d.dischargeDate || d.dischargeDate >= d.injuryDate, {
+    message: 'dischargeDate deve ser maior ou igual a injuryDate.',
+    path: ['dischargeDate'],
+  });
+
+export const updateInjurySchema = z.object({
+  daysOut: z.number().int().min(0).optional(),
+  dischargeStatus: z.enum(INJURY_DISCHARGE_STATUSES).optional(),
+  dischargeDate: dateOnlySchema.nullable().optional(),
+  clinicalNotes: z.string().trim().max(1000).nullable().optional(),
+});
+
+// --- Imports & Audit ---
+
+export const importUploadBodySchema = z.object({
+  importType: z.enum(IMPORT_TYPES),
+});
+
+export const listImportsQuerySchema = paginationQuerySchema.extend({
+  importType: z.enum(IMPORT_TYPES).optional(),
+});
+
+export const recalculateAnalyticsBodySchema = z.object({
+  athleteId: z.string().uuid().optional(),
+  reason: z.string().trim().max(200).optional(),
+});
+
+export const listAuditLogsQuerySchema = paginationQuerySchema.extend({
+  athleteId: z.string().uuid().optional(),
+  sensitiveHealthOnly: booleanQuerySchema.optional(),
+  action: z.enum(AUDIT_ACTIONS).optional(),
+  fromDate: isoDateTimeSchema.optional(),
+  toDate: isoDateTimeSchema.optional(),
+});

@@ -1,0 +1,151 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>5playsports Scoult App — Registro de Maturação</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'header-dark': '#111827',
+        'on-header-dark': '#FFFFFF',
+        'gold-accent': '#F2C811',
+        'on-gold-accent': '#111827',
+        'gold-soft': '#FFF0C7',
+        'on-gold-soft': '#3B2F00',
+        'canvas-bg': '#F3F4F6',
+        'on-canvas-bg': '#111827',
+        'card-surface': '#FFFFFF',
+        'on-card-surface': '#111827',
+        'surface-subtle': '#F0F1F3',
+        'on-surface-subtle': '#191C1E',
+        'border-subtle': '#E1E2E4',
+        'border-strong': '#C5C6C8',
+        'text-secondary': '#444749',
+        'text-muted': '#5C5F60',
+        'pitch-turf': '#15803D',
+        'on-pitch-turf': '#FFFFFF',
+        'pitch-light': '#228844',
+        'success': '#006D30',
+        'on-success': '#FFFFFF',
+        'warning': '#D97706',
+        'on-warning': '#2A2A2A',
+        'warning-bg': '#FFEDE3',
+        'on-warning-bg': '#4D2600',
+        'danger': '#BF0715',
+        'on-danger': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '20px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Archivo"', 'sans-serif'],
+        'headline': ['"Archivo"', 'sans-serif'],
+        'title': ['"Archivo"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Lato"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&amp;family=Lato:wght@400;700&amp;family=Source+Code+Pro:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-canvas-bg text-on-canvas-bg font-body antialiased">
+  <div class="min-h-[884px] flex flex-col" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <header class="bg-header-dark text-on-header-dark border-b-4 border-gold-accent sticky top-0 z-30">
+      <div class="px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-sm">
+        <a href="../perfil-atleta-mobile/PerfilAtletaMobile.html" class="inline-flex items-center gap-gutter-xs text-gold-accent font-label text-label-sm">
+          <span class="material-symbols-outlined text-title-sm" aria-hidden="true">arrow_back</span>
+          <span>Voltar</span>
+        </a>
+        <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-header-dark">Nova Medição</span>
+        <button type="button" class="px-gutter-sm py-gutter-xs rounded bg-gold-accent text-on-gold-accent font-label text-label-sm">Salvar</button>
+      </div>
+    </header>
+
+    <main class="flex-1 px-gutter-md py-gutter-md flex flex-col gap-gutter-md pb-section">
+      <div class="p-gutter-sm rounded bg-warning-bg text-on-warning-bg border border-warning flex items-center gap-gutter-sm">
+        <span class="material-symbols-outlined text-title-sm shrink-0" aria-hidden="true">warning</span>
+        <span class="font-body text-body-sm">4 campos pendentes para Tiago Uzêda (152,0 cm).</span>
+      </div>
+
+      <article class="bg-card-surface border border-border-subtle rounded-md p-gutter-md shadow-sm flex flex-col gap-gutter-sm">
+        <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-card-surface">Antropometria &amp; Maturação</h1>
+        <div class="flex flex-col gap-gutter-xs">
+          <label for="rm-data" class="font-label text-label-sm text-on-warning-bg">Data da medição atual *</label>
+          <input id="rm-data" type="date" class="rounded border border-warning bg-warning-bg text-on-warning-bg font-mono text-mono-sm py-gutter-xs px-gutter-sm">
+        </div>
+        <div class="grid grid-cols-2 gap-gutter-sm">
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="rm-alt" class="font-label text-label-sm text-text-muted">Altura (cm)</label>
+            <input id="rm-alt" type="text" value="152,0" class="rounded border border-border-strong bg-surface-subtle font-mono text-mono-sm py-gutter-xs px-gutter-sm tabular-nums">
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="rm-peso" class="font-label text-label-sm text-on-warning-bg">Peso (kg) *</label>
+            <input id="rm-peso" type="text" placeholder="Ex.: 42,8" class="rounded border border-warning bg-warning-bg text-on-warning-bg font-mono text-mono-sm py-gutter-xs px-gutter-sm">
+          </div>
+        </div>
+        <div class="flex flex-col gap-gutter-xs">
+          <label for="rm-tanner" class="font-label text-label-sm text-on-warning-bg">Estágio puberal (Tanner) *</label>
+          <select id="rm-tanner" class="rounded border border-warning bg-warning-bg text-on-warning-bg font-body text-body-md py-gutter-xs px-gutter-sm">
+            <option value>Selecionar...</option>
+            <option>Estágio I</option>
+            <option>Estágio II</option>
+          </select>
+        </div>
+        <div class="flex flex-col gap-gutter-xs">
+          <label for="rm-prof" class="font-label text-label-sm text-on-warning-bg">Profissional responsável *</label>
+          <input id="rm-prof" type="text" placeholder="Nome / CRM ou CREF" class="rounded border border-warning bg-warning-bg text-on-warning-bg font-body text-body-md py-gutter-xs px-gutter-sm">
+        </div>
+      </article>
+    </main>
+  </div>
+
+
+</body></html>

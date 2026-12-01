@@ -1,0 +1,6 @@
+{
+  "name": "5Play Sports Scout",
+  "description": "Plataforma de inteligência esportiva, scout de partidas, crescimento/maturação, bioimpedância e anamnese para categorias de base.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
