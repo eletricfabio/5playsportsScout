@@ -83,7 +83,7 @@ export default function App() {
   // Subscribe to Firebase Web SDK auth state
   useEffect(() => {
     const unsub = subscribeAuthState((user) => {
-      setFirebaseEmail(user?.email ?? null);
+      setFirebaseEmail(user ? (user.email ?? user.displayName ?? user.uid) : null);
       setAuthInitialized(true);
       if (!user) {
         setAuthUser(null);

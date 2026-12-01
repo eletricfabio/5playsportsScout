@@ -1,8 +1,10 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import {
   getAuth,
+  GoogleAuthProvider,
   onAuthStateChanged,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   type Auth,
   type User,
@@ -77,6 +79,18 @@ if (isFirebaseConfigured) {
   }
 }
 
+function assertFirebaseAuth(): Auth {
+  if (!firebaseAuth) {
+    if (firebaseInitError) {
+      throw new Error(`Erro na inicialização do Firebase: ${firebaseInitError}`);
+    }
+    throw new Error(
+      `Firebase Web SDK não configurado. Defina as variáveis ${missingFirebaseVars.join(', ')} no ambiente (Vite/Vercel).`,
+    );
+  }
+  return firebaseAuth;
+}
+
 export function subscribeAuthState(callback: (user: User | null) => void): () => void {
   if (!firebaseAuth) {
     callback(null);
@@ -86,15 +100,16 @@ export function subscribeAuthState(callback: (user: User | null) => void): () =>
 }
 
 export async function loginWithEmailPassword(email: string, password: string): Promise<User> {
-  if (!firebaseAuth) {
-    if (firebaseInitError) {
-      throw new Error(`Erro na inicialização do Firebase: ${firebaseInitError}`);
-    }
-    throw new Error(
-      `Firebase Web SDK não configurado. Defina as variáveis ${missingFirebaseVars.join(', ')} no ambiente (Vite/Vercel).`,
-    );
-  }
-  const cred = await signInWithEmailAndPassword(firebaseAuth, email, password);
+  const auth = assertFirebaseAuth();
+  const cred = await signInWithEmailAndPassword(auth, email, password);
+  return cred.user;
+}
+
+export async function loginWithGooglePopup(): Promise<User> {
+  const auth = assertFirebaseAuth();
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  const cred = await signInWithPopup(auth, provider);
   return cred.user;
 }
 
@@ -127,6 +142,18 @@ export function translateFirebaseAuthError(error: unknown): string {
       return 'Muitas tentativas consecutivas. Aguarde alguns minutos antes de tentar novamente.';
     case 'auth/network-request-failed':
       return 'Falha de conexão com o Firebase Authentication. Verifique a rede.';
+    case 'auth/popup-closed-by-user':
+      return 'A janela de autenticação com o Google foi fechada antes da conclusão.';
+    case 'auth/cancelled-popup-request':
+      return 'Solicitação de login cancelada porque outra janela de autenticação foi aberta.';
+    case 'auth/popup-blocked':
+      return 'O navegador bloqueou o pop-up do Google. Autorize pop-ups para este site e tente novamente.';
+    case 'auth/account-exists-with-different-credential':
+      return 'Já existe uma conta cadastrada com este e-mail usando outro método de autenticação.';
+    case 'auth/operation-not-allowed':
+      return 'O login com Google não está habilitado no Firebase Authentication.';
+    case 'auth/unauthorized-domain':
+      return 'Este domínio não está listado nos domínios autorizados do Firebase Console.';
     default:
       return error instanceof Error
         ? error.message
