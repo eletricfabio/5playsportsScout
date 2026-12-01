@@ -29,19 +29,25 @@ function buildSslConfig(connectionString?: string): boolean | { rejectUnauthoriz
 
 export function getPgPool(): Pool {
   if (!poolInstance) {
-    const useConnectionString = Boolean(
-      env.DATABASE_URL && !env.DATABASE_URL.includes('CHANGE_ME'),
-    );
+    const rawUrl = env.DATABASE_URL?.trim() ?? '';
+    const cleanUrl =
+      (rawUrl.startsWith('"') && rawUrl.endsWith('"')) ||
+      (rawUrl.startsWith("'") && rawUrl.endsWith("'"))
+        ? rawUrl.slice(1, -1).trim()
+        : rawUrl;
+
+    const useConnectionString = Boolean(cleanUrl && !cleanUrl.includes('CHANGE_ME'));
+    const poolMin = process.env.VERCEL ? 0 : env.DB_POOL_MIN;
 
     poolInstance = new Pool(
       useConnectionString
         ? {
-            connectionString: env.DATABASE_URL,
-            min: env.DB_POOL_MIN,
+            connectionString: cleanUrl,
+            min: poolMin,
             max: env.DB_POOL_MAX,
             idleTimeoutMillis: 30_000,
             connectionTimeoutMillis: 10_000,
-            ssl: buildSslConfig(env.DATABASE_URL),
+            ssl: buildSslConfig(cleanUrl),
           }
         : {
             host: env.POSTGRES_HOST,
@@ -49,7 +55,7 @@ export function getPgPool(): Pool {
             database: env.POSTGRES_DB,
             user: env.POSTGRES_USER,
             password: env.POSTGRES_PASSWORD,
-            min: env.DB_POOL_MIN,
+            min: poolMin,
             max: env.DB_POOL_MAX,
             idleTimeoutMillis: 30_000,
             connectionTimeoutMillis: 10_000,

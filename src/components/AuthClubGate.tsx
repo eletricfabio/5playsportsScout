@@ -166,9 +166,10 @@ export function AuthClubGate({
       ? authUser.memberships.filter((m) => m.clubId === selectedClubId && m.isActive)
       : [];
 
+  const hasSessionLookupError = Boolean(authError);
   const isBackendUnavailable =
     authError instanceof ApiError &&
-    (authError.status === 404 || authError.status === 503 || authError.status === 0);
+    (authError.status === 404 || authError.status >= 500 || authError.status === 0);
 
   return (
     <div className="min-h-screen bg-canvas-bg">
@@ -240,14 +241,14 @@ export function AuthClubGate({
                       : 'Cadastre seu acesso com e-mail e senha para receber convites do clube.'}
                   </p>
                 </div>
-                <div className="inline-flex rounded border border-border-subtle bg-surface-subtle p-0.5 text-xs font-bold">
+                <div className="inline-flex shrink-0 rounded border border-border-subtle bg-surface-subtle p-0.5 text-xs font-bold">
                   <button
                     type="button"
                     onClick={() => {
                       setAuthMode('login');
                       setFormError(null);
                     }}
-                    className={`rounded px-2.5 py-1 transition ${
+                    className={`whitespace-nowrap rounded px-2.5 py-1 transition ${
                       authMode === 'login'
                         ? 'bg-header-dark text-white'
                         : 'text-text-secondary hover:text-on-card-surface'
@@ -261,7 +262,7 @@ export function AuthClubGate({
                       setAuthMode('register');
                       setFormError(null);
                     }}
-                    className={`rounded px-2.5 py-1 transition ${
+                    className={`whitespace-nowrap rounded px-2.5 py-1 transition ${
                       authMode === 'register'
                         ? 'bg-header-dark text-white'
                         : 'text-text-secondary hover:text-on-card-surface'
@@ -434,13 +435,23 @@ export function AuthClubGate({
                   <div className="h-10 w-full rounded bg-surface-subtle" />
                   <div className="h-10 w-full rounded bg-surface-subtle" />
                 </div>
-              ) : isBackendUnavailable ? (
+              ) : hasSessionLookupError ? (
                 <div className="rounded border border-border-strong bg-surface-subtle p-4 text-sm text-text-secondary">
-                  A API <span className="font-mono">/api/v1</span> não respondeu corretamente para
-                  carregar seu perfil e vínculos no PostgreSQL. Verifique se as rotas serverless{' '}
-                  <span className="font-mono">/api/*</span> e a variável{' '}
-                  <span className="font-mono">DATABASE_URL</span> estão ativas e clique em{' '}
-                  <strong>Tentar novamente</strong>.
+                  {isBackendUnavailable ? (
+                    <>
+                      A API <span className="font-mono">/api/v1</span> não respondeu corretamente
+                      para carregar seu perfil e vínculos no PostgreSQL. Verifique as variáveis de
+                      ambiente (<span className="font-mono">DATABASE_URL</span> e{' '}
+                      <span className="font-mono">FIREBASE_PROJECT_ID</span>) e a função serverless{' '}
+                      <span className="font-mono">/api/*</span>, depois clique em{' '}
+                      <strong>Tentar novamente</strong>.
+                    </>
+                  ) : (
+                    <>
+                      Não foi possível validar sua sessão no servidor neste momento. Clique em{' '}
+                      <strong>Tentar novamente</strong>.
+                    </>
+                  )}
                 </div>
               ) : clubs.length === 0 ? (
                 <div className="space-y-4">

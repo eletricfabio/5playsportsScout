@@ -189,6 +189,14 @@ export function getRedisClient(): Redis {
 }
 
 export async function ensureRedisConnected(): Promise<Redis> {
+  if (
+    Boolean(process.env.VERCEL) &&
+    !getEffectiveRedisUrl() &&
+    (env.REDIS_HOST === 'localhost' || env.REDIS_HOST === '127.0.0.1')
+  ) {
+    throw new Error('Redis externo não configurado no ambiente serverless.');
+  }
+
   if (Date.now() < redisCooldownUntil) {
     throw new Error('Redis em cooldown após falha de conexão.');
   }

@@ -163,7 +163,7 @@ export function translateFirebaseAuthError(error: unknown): string {
     case 'auth/user-not-found':
       return 'E-mail ou senha inválidos. Verifique suas credenciais corporativas.';
     case 'auth/email-already-in-use':
-      return 'Este e-mail já está cadastrado no Firebase Authentication. Use a aba Entrar ou o botão Google.';
+      return 'Este e-mail já possui conta no Firebase Authentication (por exemplo, via Google). Use o botão "Entrar com Google" abaixo ou a aba "Entrar".';
     case 'auth/weak-password':
       return 'A senha deve possuir no mínimo 6 caracteres.';
     case 'auth/invalid-email':
@@ -183,7 +183,7 @@ export function translateFirebaseAuthError(error: unknown): string {
     case 'auth/account-exists-with-different-credential':
       return 'Já existe uma conta cadastrada com este e-mail usando outro método de autenticação.';
     case 'auth/operation-not-allowed':
-      return 'Este provedor de login não está habilitado no Firebase Authentication.';
+      return 'Login por e-mail/senha não está habilitado no Firebase. Entre com Google abaixo ou habilite o provedor E-mail/senha no Console do Firebase.';
     case 'auth/unauthorized-domain':
       return 'Este domínio não está listado nos domínios autorizados do Firebase Console.';
     default:
