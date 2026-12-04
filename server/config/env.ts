@@ -1,5 +1,9 @@
-import 'dotenv/config';
+import { config as loadDotenv } from 'dotenv';
 import { z } from 'zod';
+
+if (!process.env.VERCEL) {
+  loadDotenv();
+}
 
 const emptyToUndefined = (val: unknown) => {
   if (typeof val === 'string' && val.trim() === '') {
