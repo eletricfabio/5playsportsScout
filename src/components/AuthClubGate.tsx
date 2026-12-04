@@ -4,69 +4,61 @@ import {
   ChevronRight,
   Eye,
   EyeOff,
+  KeyRound,
   LogOut,
   MailCheck,
   Plus,
 } from 'lucide-react';
+import { useAuthSession } from '../contexts/AuthSessionContext';
 import { ApiError, apiRequest } from '../lib/apiClient';
 import {
   firebaseInitError,
   getFirebaseErrorCode,
   isFirebaseConfigured,
-  loginWithEmailPassword,
-  loginWithGooglePopup,
-  logoutFirebase,
   missingFirebaseVars,
-  registerWithEmailPassword,
-  reloadCurrentFirebaseUser,
-  sendVerificationEmailToCurrentUser,
   translateFirebaseAuthError,
 } from '../lib/firebase';
 import { ROLE_LABELS } from '../lib/formatters';
-import type {
-  AuthenticatedUser,
-  CategorySummary,
-  ClubSummary,
-} from '../types/api';
+import type { ClubSummary } from '../types/api';
 import { ErrorAlertCard } from './StateFeedback';
 
-export function AuthClubGate({
-  firebaseEmail,
-  firebaseEmailVerified = true,
-  authUser,
-  clubs,
-  selectedClubId,
-  categories,
-  selectedCategoryId,
-  authError,
-  loadingSession,
-  onAuthenticated,
-  onSelectClub,
-  onSelectCategory,
-  onEnterWorkspace,
-}: {
-  firebaseEmail: string | null;
-  firebaseEmailVerified?: boolean;
-  authUser: AuthenticatedUser | null;
-  clubs: ClubSummary[];
-  selectedClubId: string | null;
-  categories: CategorySummary[];
-  selectedCategoryId: string | null;
-  authError: unknown;
-  loadingSession: boolean;
-  onAuthenticated: () => void;
-  onSelectClub: (clubId: string) => void;
-  onSelectCategory: (categoryId: string | null) => void;
-  onEnterWorkspace: () => void;
-}) {
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+type AuthFormMode = 'login' | 'register' | 'reset';
+
+export function AuthClubGate() {
+  const {
+    firebaseUser,
+    authUser,
+    clubs,
+    sessionMeta,
+    selectedClubId,
+    categories,
+    selectedCategoryId,
+    sessionError,
+    sessionLoading,
+    setSelectedClubId,
+    setSelectedCategoryId,
+    enterWorkspace,
+    syncSession,
+    loginWithEmail,
+    registerWithEmail,
+    loginWithGoogle,
+    requestPasswordReset,
+    resendVerificationEmail,
+    refreshEmailVerification,
+    logout,
+  } = useAuthSession();
+
+  const [authMode, setAuthMode] = useState<AuthFormMode>('login');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [submittingMethod, setSubmittingMethod] = useState<'email' | 'google' | null>(null);
+  const [submittingMethod, setSubmittingMethod] = useState<'email' | 'google' | 'reset' | null>(
+    null,
+  );
   const [formError, setFormError] = useState<string | null>(null);
   const [formErrorCode, setFormErrorCode] = useState<string | null>(null);
+  const [resetSuccessMessage, setResetSuccessMessage] = useState<string | null>(null);
 
   // Onboarding: create club as director when user has 0 active memberships
   const [showCreateClub, setShowCreateClub] = useState(false);
@@ -84,11 +76,40 @@ export function AuthClubGate({
 
   const isAuthenticating = submittingMethod !== null;
 
+  function switchAuthMode(nextMode: AuthFormMode) {
+    setAuthMode(nextMode);
+    setFormError(null);
+    setFormErrorCode(null);
+    setResetSuccessMessage(null);
+  }
+
   async function handleEmailSubmit(e: FormEvent) {
     e.preventDefault();
     if (isAuthenticating) return;
     setFormError(null);
     setFormErrorCode(null);
+    setResetSuccessMessage(null);
+
+    if (authMode === 'reset') {
+      if (!email.trim()) {
+        setFormError('Informe seu e-mail para enviar o link de redefinição de senha.');
+        return;
+      }
+      setSubmittingMethod('reset');
+      try {
+        await requestPasswordReset(email);
+        setResetSuccessMessage(
+          `Link de redefinição enviado para ${email.trim()}. Verifique sua caixa de entrada ou spam.`,
+        );
+      } catch (err) {
+        setFormErrorCode(getFirebaseErrorCode(err) || null);
+        setFormError(translateFirebaseAuthError(err));
+      } finally {
+        setSubmittingMethod(null);
+      }
+      return;
+    }
+
     if (!email.trim() || !password) {
       setFormError('Informe o e-mail institucional e a senha.');
       return;
@@ -101,11 +122,10 @@ export function AuthClubGate({
     setSubmittingMethod('email');
     try {
       if (authMode === 'register') {
-        await registerWithEmailPassword(email.trim(), password, fullName.trim() || undefined);
+        await registerWithEmail(email, password, fullName.trim() || undefined);
       } else {
-        await loginWithEmailPassword(email.trim(), password);
+        await loginWithEmail(email, password);
       }
-      onAuthenticated();
     } catch (err) {
       setFormErrorCode(getFirebaseErrorCode(err) || null);
       setFormError(translateFirebaseAuthError(err));
@@ -118,10 +138,10 @@ export function AuthClubGate({
     if (isAuthenticating) return;
     setFormError(null);
     setFormErrorCode(null);
+    setResetSuccessMessage(null);
     setSubmittingMethod('google');
     try {
-      await loginWithGooglePopup();
-      onAuthenticated();
+      await loginWithGoogle();
     } catch (err) {
       setFormErrorCode(getFirebaseErrorCode(err) || null);
       setFormError(translateFirebaseAuthError(err));
@@ -151,7 +171,7 @@ export function AuthClubGate({
       setClubCity('');
       setClubStateUf('');
       setShowCreateClub(false);
-      onAuthenticated();
+      await syncSession();
     } catch (err) {
       setCreateClubError(err);
     } finally {
@@ -164,7 +184,7 @@ export function AuthClubGate({
     setSendingVerification(true);
     setVerificationStatusNotice(null);
     try {
-      await sendVerificationEmailToCurrentUser();
+      await resendVerificationEmail();
       setVerificationSent(true);
     } finally {
       setSendingVerification(false);
@@ -176,10 +196,8 @@ export function AuthClubGate({
     setCheckingVerification(true);
     setVerificationStatusNotice(null);
     try {
-      const updatedUser = await reloadCurrentFirebaseUser();
-      if (updatedUser?.emailVerified) {
-        onAuthenticated();
-      } else {
+      const verified = await refreshEmailVerification();
+      if (!verified) {
         setVerificationStatusNotice(
           'O e-mail ainda consta como não verificado no Firebase. Confirme o link na sua caixa de entrada (ou Spam) e tente novamente.',
         );
@@ -194,14 +212,16 @@ export function AuthClubGate({
       ? authUser.memberships.filter((m) => m.clubId === selectedClubId && m.isActive)
       : [];
 
-  const hasSessionLookupError = Boolean(authError);
-  const isAuthUnauthorized = authError instanceof ApiError && authError.status === 401;
+  const firebaseEmailVerified = sessionMeta?.emailVerified ?? firebaseUser?.emailVerified ?? true;
+  const hasSessionLookupError = Boolean(sessionError);
+  const isAuthUnauthorized = sessionError instanceof ApiError && sessionError.status === 401;
   const isBackendUnavailable =
-    authError instanceof ApiError &&
-    (authError.status === 404 || authError.status >= 500 || authError.status === 0);
+    sessionError instanceof ApiError &&
+    (sessionError.status === 404 || sessionError.status >= 500 || sessionError.status === 0);
   const canSuggestGoogleFallback =
     formErrorCode === 'auth/operation-not-allowed' ||
-    formErrorCode === 'auth/email-already-in-use';
+    formErrorCode === 'auth/email-already-in-use' ||
+    formErrorCode === 'auth/account-exists-with-different-credential';
 
   return (
     <div className="min-h-screen bg-canvas-bg">
@@ -223,14 +243,14 @@ export function AuthClubGate({
             </div>
           </div>
 
-          {firebaseEmail && (
+          {firebaseUser && (
             <button
               type="button"
-              onClick={() => void logoutFirebase()}
+              onClick={() => void logout()}
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-white/20 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/10"
             >
               <LogOut className="h-3.5 w-3.5" />
-              Sair ({firebaseEmail})
+              Sair ({firebaseUser.email})
             </button>
           )}
         </div>
@@ -260,27 +280,29 @@ export function AuthClubGate({
                 </div>
               )}
             </div>
-          ) : !firebaseEmail ? (
+          ) : !firebaseUser ? (
             <form onSubmit={handleEmailSubmit} className="space-y-5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="font-display text-lg font-bold text-on-card-surface">
-                    {authMode === 'login' ? 'Entrar na Plataforma' : 'Criar Conta de Acesso'}
+                    {authMode === 'login'
+                      ? 'Entrar na Plataforma'
+                      : authMode === 'register'
+                        ? 'Criar Conta de Acesso'
+                        : 'Redefinir Senha'}
                   </h2>
                   <p className="mt-1 text-sm text-text-secondary">
                     {authMode === 'login'
-                      ? 'Utilize seu e-mail corporativo cadastrado no clube.'
-                      : 'Cadastre seu acesso com e-mail e senha para receber convites do clube.'}
+                      ? 'Utilize seu e-mail cadastrado ou entre com sua conta Google.'
+                      : authMode === 'register'
+                        ? 'Cadastre seu acesso com e-mail e senha para receber convites do clube.'
+                        : 'Enviaremos um link seguro do Firebase para redefinir sua senha.'}
                   </p>
                 </div>
                 <div className="inline-flex shrink-0 rounded border border-border-subtle bg-surface-subtle p-0.5 text-xs font-bold">
                   <button
                     type="button"
-                    onClick={() => {
-                      setAuthMode('login');
-                      setFormError(null);
-                      setFormErrorCode(null);
-                    }}
+                    onClick={() => switchAuthMode('login')}
                     className={`whitespace-nowrap rounded px-2.5 py-1 transition ${
                       authMode === 'login'
                         ? 'bg-header-dark text-white'
@@ -291,11 +313,7 @@ export function AuthClubGate({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setAuthMode('register');
-                      setFormError(null);
-                      setFormErrorCode(null);
-                    }}
+                    onClick={() => switchAuthMode('register')}
                     className={`whitespace-nowrap rounded px-2.5 py-1 transition ${
                       authMode === 'register'
                         ? 'bg-header-dark text-white'
@@ -320,6 +338,12 @@ export function AuthClubGate({
                       Usar Entrar com Google agora
                     </button>
                   )}
+                </div>
+              )}
+
+              {resetSuccessMessage && (
+                <div className="rounded border border-success/40 bg-success-bg px-3.5 py-2.5 text-sm text-success">
+                  {resetSuccessMessage}
                 </div>
               )}
 
@@ -362,56 +386,86 @@ export function AuthClubGate({
                 />
               </div>
 
-              <div>
-                <label
-                  htmlFor="login-password"
-                  className="block text-xs font-bold uppercase tracking-wide text-text-secondary"
-                >
-                  Senha
-                </label>
-                <div className="relative mt-1.5">
-                  <input
-                    id="login-password"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
-                    required
-                    minLength={authMode === 'register' ? 6 : undefined}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder={
-                      authMode === 'register' ? 'Mínimo 6 caracteres' : 'Sua senha de acesso'
-                    }
-                    className="w-full rounded border border-border-strong bg-card-surface px-3 py-2 pr-10 text-sm text-on-card-surface focus:border-header-dark focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-                    className="absolute inset-y-0 right-0 flex items-center px-3 text-text-muted hover:text-on-card-surface"
-                  >
-                    {showPassword ? (
-                      <EyeOff className="h-4 w-4" />
-                    ) : (
-                      <Eye className="h-4 w-4" />
+              {authMode !== 'reset' && (
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="login-password"
+                      className="block text-xs font-bold uppercase tracking-wide text-text-secondary"
+                    >
+                      Senha
+                    </label>
+                    {authMode === 'login' && (
+                      <button
+                        type="button"
+                        onClick={() => switchAuthMode('reset')}
+                        className="text-xs font-bold text-text-secondary underline-offset-2 hover:text-on-card-surface hover:underline"
+                      >
+                        Esqueci minha senha
+                      </button>
                     )}
-                  </button>
+                  </div>
+                  <div className="relative mt-1.5">
+                    <input
+                      id="login-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
+                      required
+                      minLength={authMode === 'register' ? 6 : undefined}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={
+                        authMode === 'register' ? 'Mínimo 6 caracteres' : 'Sua senha de acesso'
+                      }
+                      className="w-full rounded border border-border-strong bg-card-surface px-3 py-2 pr-10 text-sm text-on-card-surface focus:border-header-dark focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                      className="absolute inset-y-0 right-0 flex items-center px-3 text-text-muted hover:text-on-card-surface"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <button
                 type="submit"
                 disabled={isAuthenticating}
                 className="inline-flex w-full items-center justify-center gap-2 rounded bg-header-dark px-4 py-2.5 text-sm font-bold text-on-header-dark hover:bg-gray-800 disabled:opacity-60"
               >
-                {submittingMethod === 'email'
-                  ? authMode === 'register'
-                    ? 'Criando conta...'
-                    : 'Validando credenciais...'
-                  : authMode === 'register'
-                    ? 'Criar Conta e Acessar Clube'
-                    : 'Autenticar e Selecionar Clube'}
-                <ChevronRight className="h-4 w-4 text-gold-accent" />
+                {authMode === 'reset' ? (
+                  <>
+                    <KeyRound className="h-4 w-4 text-gold-accent" />
+                    {submittingMethod === 'reset'
+                      ? 'Enviando e-mail de recuperação...'
+                      : 'Enviar Link de Redefinição'}
+                  </>
+                ) : (
+                  <>
+                    {submittingMethod === 'email'
+                      ? authMode === 'register'
+                        ? 'Criando conta...'
+                        : 'Validando credenciais...'
+                      : authMode === 'register'
+                        ? 'Criar Conta e Acessar Clube'
+                        : 'Autenticar e Selecionar Clube'}
+                    <ChevronRight className="h-4 w-4 text-gold-accent" />
+                  </>
+                )}
               </button>
+
+              {authMode === 'reset' && (
+                <button
+                  type="button"
+                  onClick={() => switchAuthMode('login')}
+                  className="w-full text-center text-xs font-bold text-text-secondary hover:text-on-card-surface"
+                >
+                  Voltar para tela de login
+                </button>
+              )}
 
               <div className="relative flex items-center py-1">
                 <div className="flex-grow border-t border-border-subtle" />
@@ -449,9 +503,7 @@ export function AuthClubGate({
                     />
                   </svg>
                 )}
-                {submittingMethod === 'google'
-                  ? 'Conectando com Google...'
-                  : 'Entrar com Google'}
+                {submittingMethod === 'google' ? 'Conectando com Google...' : 'Entrar com Google'}
               </button>
             </form>
           ) : (
@@ -462,19 +514,22 @@ export function AuthClubGate({
                     Sessão Firebase Verificada
                   </span>
                   <h2 className="font-display text-lg font-bold text-on-card-surface">
-                    {authUser ? authUser.fullName : firebaseEmail}
+                    {authUser ? authUser.fullName : (firebaseUser.displayName || firebaseUser.email)}
                   </h2>
-                  {authUser?.professionalRegister && (
-                    <p className="text-xs text-text-muted">
-                      Registro: {authUser.professionalRegister}
-                    </p>
-                  )}
+                  <p className="text-xs text-text-muted">
+                    {authUser ? authUser.email : firebaseUser.email}
+                    {authUser?.professionalRegister
+                      ? ` · Registro: ${authUser.professionalRegister}`
+                      : ''}
+                  </p>
                 </div>
               </div>
 
-              {Boolean(authError) && <ErrorAlertCard error={authError} onRetry={onAuthenticated} />}
+              {Boolean(sessionError) && (
+                <ErrorAlertCard error={sessionError} onRetry={() => void syncSession()} />
+              )}
 
-              {loadingSession ? (
+              {sessionLoading ? (
                 <div className="space-y-3 py-4">
                   <div className="h-10 w-full rounded bg-surface-subtle" />
                   <div className="h-10 w-full rounded bg-surface-subtle" />
@@ -490,7 +545,7 @@ export function AuthClubGate({
                       </p>
                       <button
                         type="button"
-                        onClick={() => void logoutFirebase()}
+                        onClick={() => void logout()}
                         className="inline-flex items-center gap-1.5 rounded border border-border-strong bg-card-surface px-3 py-1.5 text-xs font-bold text-on-card-surface hover:bg-surface-subtle"
                       >
                         <LogOut className="h-3.5 w-3.5" />
@@ -500,8 +555,8 @@ export function AuthClubGate({
                   ) : isBackendUnavailable ? (
                     <p>
                       A API <span className="font-mono">/api/v1</span> não respondeu corretamente
-                      para carregar seu perfil e vínculos no PostgreSQL. Verifique as variáveis de
-                      ambiente (<span className="font-mono">DATABASE_URL</span> e{' '}
+                      para sincronizar seu perfil e vínculos no PostgreSQL. Verifique as variáveis
+                      de ambiente (<span className="font-mono">DATABASE_URL</span> e{' '}
                       <span className="font-mono">FIREBASE_PROJECT_ID</span>) e a função serverless{' '}
                       <span className="font-mono">/api/*</span>, depois clique em{' '}
                       <strong>Tentar novamente</strong>.
@@ -517,10 +572,14 @@ export function AuthClubGate({
                 <div className="space-y-4">
                   {!firebaseEmailVerified && (
                     <div className="rounded border border-warning/40 bg-warning-bg p-3.5 text-xs text-on-warning-bg">
-                      <p className="font-bold">E-mail aguardando verificação</p>
+                      <p className="font-bold">
+                        {sessionMeta && sessionMeta.pendingInvitationsAwaitingVerification > 0
+                          ? `Você possui ${sessionMeta.pendingInvitationsAwaitingVerification} convite(s) pendente(s) aguardando verificação de e-mail`
+                          : 'E-mail aguardando verificação'}
+                      </p>
                       <p className="mt-1">
                         Para vincular automaticamente convites feitos pela diretoria para{' '}
-                        <span className="font-mono">{firebaseEmail}</span>, entre com o{' '}
+                        <span className="font-mono">{firebaseUser.email}</span>, entre com o{' '}
                         <strong>Google</strong> ou confirme seu e-mail pelo link enviado.
                       </p>
                       {verificationStatusNotice && (
@@ -556,7 +615,7 @@ export function AuthClubGate({
 
                   <div className="rounded border border-border-strong bg-surface-subtle p-4 text-sm text-text-secondary">
                     Nenhum vínculo ativo (<span className="font-mono">user_club_memberships</span>)
-                    encontrado para <span className="font-mono">{firebaseEmail}</span> no
+                    encontrado para <span className="font-mono">{firebaseUser.email}</span> no
                     PostgreSQL. Caso faça parte de um clube já existente, solicite à diretoria
                     técnica que libere o seu e-mail em <strong>Liberar Acessos</strong>.
                   </div>
@@ -633,9 +692,7 @@ export function AuthClubGate({
                           />
                         </div>
                         <div>
-                          <label className="block text-xs font-bold text-text-secondary">
-                            UF
-                          </label>
+                          <label className="block text-xs font-bold text-text-secondary">UF</label>
                           <input
                             type="text"
                             maxLength={4}
@@ -659,6 +716,13 @@ export function AuthClubGate({
                 </div>
               ) : (
                 <div className="space-y-4">
+                  {sessionMeta && sessionMeta.newlyClaimedInvitations > 0 && (
+                    <div className="rounded border border-success/40 bg-success-bg px-3.5 py-2.5 text-xs font-bold text-success">
+                      Acesso liberado automaticamente para {sessionMeta.newlyClaimedInvitations}{' '}
+                      convite(s) pendente(s) vinculado(s) ao seu e-mail.
+                    </div>
+                  )}
+
                   <div>
                     <label className="block text-xs font-bold uppercase tracking-wide text-text-secondary">
                       1. Selecione o Clube
@@ -670,7 +734,7 @@ export function AuthClubGate({
                           <button
                             key={club.id}
                             type="button"
-                            onClick={() => onSelectClub(club.id)}
+                            onClick={() => setSelectedClubId(club.id)}
                             className={`flex items-center justify-between rounded-md border p-3 text-left transition ${
                               isSelected
                                 ? 'border-header-dark bg-gold-soft/45'
@@ -710,7 +774,7 @@ export function AuthClubGate({
                       <select
                         id="gate-category"
                         value={selectedCategoryId ?? ''}
-                        onChange={(e) => onSelectCategory(e.target.value || null)}
+                        onChange={(e) => setSelectedCategoryId(e.target.value || null)}
                         className="mt-1.5 w-full rounded border border-border-strong bg-card-surface px-3 py-2 text-sm text-on-card-surface focus:border-header-dark focus:outline-none"
                       >
                         <option value="">Todas as categorias autorizadas</option>
@@ -740,7 +804,7 @@ export function AuthClubGate({
                   <button
                     type="button"
                     disabled={!selectedClubId}
-                    onClick={onEnterWorkspace}
+                    onClick={enterWorkspace}
                     className="inline-flex w-full items-center justify-center gap-2 rounded bg-header-dark px-4 py-2.5 text-sm font-bold text-on-header-dark hover:bg-gray-800 disabled:opacity-50"
                   >
                     Acessar Painel Power BI

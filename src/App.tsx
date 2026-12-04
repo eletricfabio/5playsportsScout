@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   Activity,
   Award,
@@ -19,19 +19,12 @@ import { HubScoutView } from './components/HubScoutView';
 import { Modal } from './components/Modal';
 import { RegistrationGrowthView } from './components/RegistrationGrowthView';
 import { EmptyStateCard, ErrorAlertCard, LoadingCardGrid } from './components/StateFeedback';
-import { apiRequest, type ApiContextHeaders } from './lib/apiClient';
-import {
-  isCurrentFirebaseEmailVerified,
-  logoutFirebase,
-  subscribeAuthState,
-} from './lib/firebase';
+import { AuthSessionProvider, useAuthSession } from './contexts/AuthSessionContext';
+import { apiRequest } from './lib/apiClient';
 import { formatDatePtBr, formatDecimalPtBr, POSITION_LABELS, ROLE_LABELS } from './lib/formatters';
 import type {
   AthleteRecord,
-  AuthenticatedUser,
-  CategorySummary,
   ClubInvitationRecord,
-  ClubSummary,
   DominantFoot,
   PaginatedResponse,
   RbacRole,
@@ -50,20 +43,30 @@ const NAV_TABS: Array<{ id: ModuleTab; label: string; icon: typeof BarChart3 }> 
 ];
 
 export default function App() {
-  const [firebaseUid, setFirebaseUid] = useState<string | null>(null);
-  const [firebaseEmail, setFirebaseEmail] = useState<string | null>(null);
-  const [firebaseEmailVerified, setFirebaseEmailVerified] = useState(true);
-  const [authInitialized, setAuthInitialized] = useState(false);
+  return (
+    <AuthSessionProvider>
+      <AppWorkspace />
+    </AuthSessionProvider>
+  );
+}
 
-  const [authUser, setAuthUser] = useState<AuthenticatedUser | null>(null);
-  const [clubs, setClubs] = useState<ClubSummary[]>([]);
-  const [selectedClubId, setSelectedClubId] = useState<string | null>(null);
-  const [categories, setCategories] = useState<CategorySummary[]>([]);
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
-  const [workspaceEntered, setWorkspaceEntered] = useState(false);
-
-  const [sessionLoading, setSessionLoading] = useState(false);
-  const [sessionError, setSessionError] = useState<unknown>(null);
+function AppWorkspace() {
+  const {
+    authInitialized,
+    firebaseUser,
+    authUser,
+    selectedClubId,
+    categories,
+    selectedCategoryId,
+    workspaceEntered,
+    apiContext,
+    activeClub,
+    activeRoles,
+    canCreateAthlete,
+    canManageAccess,
+    exitWorkspace,
+    logout,
+  } = useAuthSession();
 
   // Roster & Active Athlete
   const [athletes, setAthletes] = useState<AthleteRecord[]>([]);
@@ -99,102 +102,13 @@ export default function App() {
   const [inviteCategoryId, setInviteCategoryId] = useState('');
   const [submittingInvite, setSubmittingInvite] = useState(false);
 
-  // Subscribe to Firebase Web SDK auth state
   useEffect(() => {
-    const unsub = subscribeAuthState((user) => {
-      setFirebaseUid(user ? user.uid : null);
-      setFirebaseEmail(user ? (user.email ?? user.displayName ?? user.uid) : null);
-      setFirebaseEmailVerified(user ? user.emailVerified : true);
-      setAuthInitialized(true);
-      if (!user) {
-        setAuthUser(null);
-        setClubs([]);
-        setSelectedClubId(null);
-        setCategories([]);
-        setSelectedCategoryId(null);
-        setWorkspaceEntered(false);
-        setAthletes([]);
-        setSelectedAthleteId(null);
-        setInvitationsOpen(false);
-      }
-    });
-    return unsub;
-  }, []);
-
-  const loadUserAndClubs = useCallback(async () => {
-    if (!firebaseUid) return;
-    setSessionLoading(true);
-    setSessionError(null);
-    setFirebaseEmailVerified(isCurrentFirebaseEmailVerified());
-    try {
-      const meRes = await apiRequest<{ data: AuthenticatedUser }>('/me');
-      const clubsRes = await apiRequest<{ data: ClubSummary[] }>('/clubs');
-      setAuthUser(meRes.data);
-      setClubs(clubsRes.data);
-
-      setSelectedClubId((prev) => {
-        if (prev && clubsRes.data.some((c) => c.id === prev)) return prev;
-        return clubsRes.data[0]?.id ?? null;
-      });
-    } catch (err) {
-      setSessionError(err);
-    } finally {
-      setSessionLoading(false);
+    if (!workspaceEntered || !selectedClubId) {
+      setAthletes([]);
+      setSelectedAthleteId(null);
+      setInvitationsOpen(false);
     }
-  }, [firebaseUid]);
-
-  useEffect(() => {
-    if (firebaseUid) {
-      void loadUserAndClubs();
-    }
-  }, [firebaseUid, loadUserAndClubs]);
-
-  // Load categories when club changes
-  useEffect(() => {
-    if (!firebaseEmail || !selectedClubId) {
-      setCategories([]);
-      return;
-    }
-    let active = true;
-    apiRequest<{ data: CategorySummary[] }>(`/clubs/${selectedClubId}/categories`, {
-      context: { clubId: selectedClubId },
-    })
-      .then((res) => {
-        if (active) setCategories(res.data);
-      })
-      .catch(() => {
-        if (active) setCategories([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, [firebaseEmail, selectedClubId]);
-
-  const apiContext: ApiContextHeaders = useMemo(
-    () => ({
-      clubId: selectedClubId,
-      categoryId: selectedCategoryId,
-    }),
-    [selectedClubId, selectedCategoryId],
-  );
-
-  const activeRoles: RbacRole[] = useMemo(() => {
-    if (!authUser || !selectedClubId) return [];
-    const matched = authUser.memberships.filter(
-      (m) =>
-        m.clubId === selectedClubId &&
-        m.isActive &&
-        (m.categoryId === null || !selectedCategoryId || m.categoryId === selectedCategoryId),
-    );
-    return Array.from(new Set(matched.map((m) => m.role)));
-  }, [authUser, selectedClubId, selectedCategoryId]);
-
-  const canCreateAthlete = activeRoles.some((r) =>
-    ['coordenador_tecnico', 'diretor', 'scout_analista'].includes(r),
-  );
-  const canManageAccess = activeRoles.some((r) =>
-    ['coordenador_tecnico', 'diretor'].includes(r),
-  );
+  }, [workspaceEntered, selectedClubId]);
 
   const loadInvitations = useCallback(async () => {
     if (!selectedClubId) return;
@@ -327,30 +241,10 @@ export default function App() {
     );
   }
 
-  if (!firebaseEmail || !workspaceEntered || !selectedClubId) {
-    return (
-      <AuthClubGate
-        firebaseEmail={firebaseEmail}
-        firebaseEmailVerified={firebaseEmailVerified}
-        authUser={authUser}
-        clubs={clubs}
-        selectedClubId={selectedClubId}
-        categories={categories}
-        selectedCategoryId={selectedCategoryId}
-        authError={sessionError}
-        loadingSession={sessionLoading}
-        onAuthenticated={() => void loadUserAndClubs()}
-        onSelectClub={(cid) => {
-          setSelectedClubId(cid);
-          setSelectedCategoryId(null);
-        }}
-        onSelectCategory={setSelectedCategoryId}
-        onEnterWorkspace={() => setWorkspaceEntered(true)}
-      />
-    );
+  if (!firebaseUser || !workspaceEntered || !selectedClubId) {
+    return <AuthClubGate />;
   }
 
-  const activeClub = clubs.find((c) => c.id === selectedClubId) ?? null;
   const activeAthlete = athletes.find((a) => a.id === selectedAthleteId) ?? null;
 
   return (
@@ -418,7 +312,7 @@ export default function App() {
             )}
             <button
               type="button"
-              onClick={() => setWorkspaceEntered(false)}
+              onClick={exitWorkspace}
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-white/20 px-2.5 py-1.5 text-xs font-bold text-gray-200 hover:bg-white/10"
             >
               <Building2 className="h-3.5 w-3.5 text-gold-accent" />
@@ -426,8 +320,8 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => void logoutFirebase()}
-              title={`Encerrar sessão (${authUser?.email || firebaseEmail})`}
+              onClick={() => void logout()}
+              title={`Encerrar sessão (${authUser?.email || firebaseUser.email})`}
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-white/20 px-2.5 py-1.5 text-xs font-bold text-gray-200 hover:bg-white/10"
             >
               <LogOut className="h-3.5 w-3.5" />

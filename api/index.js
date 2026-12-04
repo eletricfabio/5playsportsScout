@@ -125,7 +125,7 @@ function formatErrorResponse(code, message, requestId, details) {
     }
   };
 }
-var AppError, UnauthorizedError, ForbiddenError, LgpdConsentRequiredError, NotFoundError, ValidationError, TooManyRequestsError, ServiceUnavailableError;
+var AppError, UnauthorizedError, ForbiddenError, LgpdConsentRequiredError, NotFoundError, ValidationError, ConflictError, TooManyRequestsError, ServiceUnavailableError;
 var init_errors = __esm({
   "server/utils/errors.ts"() {
     AppError = class extends Error {
@@ -162,6 +162,11 @@ var init_errors = __esm({
     ValidationError = class extends AppError {
       constructor(message = "Dados de entrada inv\xE1lidos.", details) {
         super(400, "VALIDATION_ERROR", message, details);
+      }
+    };
+    ConflictError = class extends AppError {
+      constructor(message = "Conflito com registro existente.", code = "CONFLICT", details) {
+        super(409, code, message, details);
       }
     };
     TooManyRequestsError = class extends AppError {
@@ -258,13 +263,36 @@ var init_errorHandler = __esm({
 
 // server/middlewares/requestContext.ts
 import crypto from "node:crypto";
+import { isIP } from "node:net";
+function normalizeClientIp(rawIp) {
+  if (!rawIp) return null;
+  let candidate = rawIp.trim();
+  if (!candidate) return null;
+  if (candidate.startsWith("::ffff:")) {
+    candidate = candidate.slice("::ffff:".length);
+  }
+  if (candidate.includes(".") && candidate.includes(":")) {
+    const lastColon = candidate.lastIndexOf(":");
+    const maybeIp = candidate.slice(0, lastColon);
+    if (isIP(maybeIp) === 4) {
+      candidate = maybeIp;
+    }
+  }
+  if (candidate.startsWith("[")) {
+    const closeBracket = candidate.indexOf("]");
+    if (closeBracket > 1) {
+      candidate = candidate.slice(1, closeBracket);
+    }
+  }
+  return isIP(candidate) !== 0 ? candidate : null;
+}
 function requestContextMiddleware(req, res, next) {
   const incomingId = req.header("x-request-id");
   const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   const requestId = incomingId && uuidRegex.test(incomingId) ? incomingId : crypto.randomUUID();
   const forwarded = req.header("x-forwarded-for");
-  const rawIp = forwarded ? forwarded.split(",")[0].trim() : req.ip ?? req.socket.remoteAddress ?? null;
-  const ip = rawIp ? rawIp.replace(/^::ffff:/, "") : null;
+  const rawIp = forwarded ? forwarded.split(",")[0].trim() : req.ip ?? req.socket?.remoteAddress ?? null;
+  const ip = normalizeClientIp(rawIp);
   const userAgent = req.header("user-agent") ?? null;
   req.ctx = {
     requestId,
@@ -276,235 +304,6 @@ function requestContextMiddleware(req, res, next) {
 }
 var init_requestContext = __esm({
   "server/middlewares/requestContext.ts"() {
-  }
-});
-
-// server/cache/redis.ts
-import { Redis } from "ioredis";
-function stripQuotes(raw) {
-  if (!raw) return "";
-  const trimmed = raw.trim();
-  if (trimmed.startsWith('"') && trimmed.endsWith('"') || trimmed.startsWith("'") && trimmed.endsWith("'")) {
-    return trimmed.slice(1, -1).trim();
-  }
-  return trimmed;
-}
-function getEffectiveRedisUrl() {
-  const candidate = stripQuotes(env.REDIS_URL) || stripQuotes(env.UPSTASH_REDIS_URL);
-  if (!candidate || candidate.includes("CHANGE_ME") || candidate.includes("YOUR_UPSTASH")) {
-    return null;
-  }
-  return candidate;
-}
-function getSanitizedRedisTarget() {
-  const urlStr = getEffectiveRedisUrl();
-  if (urlStr) {
-    try {
-      const parsed2 = new URL(urlStr);
-      return `${parsed2.hostname}:${parsed2.port || "6379"}`;
-    } catch {
-      return "REDIS_URL (inv\xE1lida)";
-    }
-  }
-  return `${env.REDIS_HOST}:${env.REDIS_PORT}`;
-}
-function buildUrlRedisOptions(urlStr, forBullMq) {
-  const parsed2 = new URL(urlStr);
-  const useTls = parsed2.protocol === "rediss:" || env.REDIS_TLS_ENABLED;
-  const dbIndex = parsed2.pathname && parsed2.pathname.length > 1 ? Number(parsed2.pathname.slice(1)) : 0;
-  const options = {
-    host: parsed2.hostname,
-    port: Number(parsed2.port || 6379),
-    username: parsed2.username ? decodeURIComponent(parsed2.username) : void 0,
-    password: parsed2.password ? decodeURIComponent(parsed2.password) : void 0,
-    ...dbIndex > 0 ? { db: dbIndex } : {},
-    connectTimeout: 8e3,
-    enableReadyCheck: false,
-    maxRetriesPerRequest: forBullMq ? null : 1,
-    ...useTls ? {
-      tls: {
-        rejectUnauthorized: true,
-        servername: parsed2.hostname
-      }
-    } : {}
-  };
-  if (!forBullMq) {
-    options.lazyConnect = true;
-    options.retryStrategy = (times) => {
-      if (times >= 2) {
-        redisCooldownUntil = Date.now() + REDIS_COOLDOWN_MS;
-        return null;
-      }
-      return 200;
-    };
-  } else {
-    options.retryStrategy = (times) => Math.min(times * 500, 1e4);
-  }
-  return options;
-}
-function buildBaseRedisOptions(forBullMq = false) {
-  const options = {
-    host: env.REDIS_HOST,
-    port: env.REDIS_PORT,
-    db: env.REDIS_DB,
-    lazyConnect: true,
-    enableReadyCheck: false,
-    connectTimeout: 8e3,
-    maxRetriesPerRequest: forBullMq ? null : 1,
-    retryStrategy: (times) => {
-      if (forBullMq) {
-        return Math.min(times * 500, 1e4);
-      }
-      if (times >= 2) {
-        redisCooldownUntil = Date.now() + REDIS_COOLDOWN_MS;
-        return null;
-      }
-      return 200;
-    }
-  };
-  if (env.REDIS_PASSWORD && !env.REDIS_PASSWORD.includes("CHANGE_ME")) {
-    options.password = env.REDIS_PASSWORD;
-  }
-  if (env.REDIS_TLS_ENABLED) {
-    options.tls = { rejectUnauthorized: true, servername: env.REDIS_HOST };
-  }
-  return options;
-}
-function getBullMqConnectionOptions() {
-  const urlStr = getEffectiveRedisUrl();
-  if (urlStr) {
-    const opts = buildUrlRedisOptions(urlStr, true);
-    return {
-      host: opts.host,
-      port: opts.port,
-      username: opts.username,
-      password: opts.password,
-      ...opts.db ? { db: opts.db } : {},
-      maxRetriesPerRequest: null,
-      enableReadyCheck: false,
-      ...opts.tls ? { tls: opts.tls } : {}
-    };
-  }
-  const base = buildBaseRedisOptions(true);
-  return {
-    host: base.host,
-    port: base.port,
-    password: base.password,
-    db: base.db,
-    maxRetriesPerRequest: null,
-    enableReadyCheck: false,
-    ...base.tls ? { tls: base.tls } : {}
-  };
-}
-function getRedisClient() {
-  if (redisClientInstance && redisClientInstance.status === "end") {
-    redisClientInstance = null;
-  }
-  if (!redisClientInstance) {
-    const urlStr = getEffectiveRedisUrl();
-    if (urlStr) {
-      redisClientInstance = new Redis(buildUrlRedisOptions(urlStr, false));
-    } else {
-      redisClientInstance = new Redis(buildBaseRedisOptions(false));
-    }
-    redisClientInstance.on("ready", () => {
-      redisCooldownUntil = 0;
-      hasLoggedOfflineWarning = false;
-    });
-    redisClientInstance.on("error", (err) => {
-      const code = err.code;
-      const isNetworkOrAuthFailure = code === "ECONNREFUSED" || code === "ENOTFOUND" || code === "ETIMEDOUT" || code === "EAI_AGAIN" || code === "ECONNRESET" || err.message.includes("ECONNREFUSED") || err.message.includes("WRONGPASS") || err.message.includes("NOAUTH");
-      if (isNetworkOrAuthFailure) {
-        redisCooldownUntil = Date.now() + REDIS_COOLDOWN_MS;
-        if (!hasLoggedOfflineWarning) {
-          hasLoggedOfflineWarning = true;
-          console.warn(
-            `[Redis] Indispon\xEDvel em ${getSanitizedRedisTarget()} (${err.message}) \u2014 operando em modo degradado at\xE9 reconex\xE3o.`
-          );
-        }
-        return;
-      }
-      console.warn("[Redis]", err.message);
-    });
-  }
-  return redisClientInstance;
-}
-async function ensureRedisConnected() {
-  if (Boolean(process.env.VERCEL) && !getEffectiveRedisUrl() && (env.REDIS_HOST === "localhost" || env.REDIS_HOST === "127.0.0.1")) {
-    throw new Error("Redis externo n\xE3o configurado no ambiente serverless.");
-  }
-  if (Date.now() < redisCooldownUntil) {
-    throw new Error("Redis em cooldown ap\xF3s falha de conex\xE3o.");
-  }
-  const client = getRedisClient();
-  if (client.status === "wait") {
-    await client.connect();
-  }
-  if (client.status !== "ready" && client.status !== "connecting" && client.status !== "connect") {
-    throw new Error(`Redis indispon\xEDvel (status: ${client.status}).`);
-  }
-  return client;
-}
-async function checkRedisHealth() {
-  try {
-    const client = await ensureRedisConnected();
-    const pong = await client.ping();
-    return pong === "PONG" ? "up" : "down";
-  } catch {
-    return "down";
-  }
-}
-async function getClubKpiEpoch(clubId) {
-  try {
-    const client = await ensureRedisConnected();
-    const raw = await client.get(`kpi:club:${clubId}:epoch`);
-    return raw ? Number(raw) : 1;
-  } catch {
-    return 1;
-  }
-}
-async function bumpClubKpiEpoch(clubId) {
-  try {
-    const client = await ensureRedisConnected();
-    return await client.incr(`kpi:club:${clubId}:epoch`);
-  } catch {
-    return 1;
-  }
-}
-async function getCachedJson(key) {
-  try {
-    const client = await ensureRedisConnected();
-    const raw = await client.get(key);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-async function setCachedJson(key, value, ttlSeconds = 300) {
-  try {
-    const client = await ensureRedisConnected();
-    await client.set(key, JSON.stringify(value), "EX", ttlSeconds);
-  } catch {
-  }
-}
-async function isTokenRevokedInCache(uid, tokenIatSeconds) {
-  try {
-    const client = await ensureRedisConnected();
-    const revokedAfterStr = await client.get(`auth:revoked_after:${uid}`);
-    if (!revokedAfterStr) return false;
-    return tokenIatSeconds <= Number(revokedAfterStr);
-  } catch {
-    return false;
-  }
-}
-var redisClientInstance, redisCooldownUntil, hasLoggedOfflineWarning, REDIS_COOLDOWN_MS;
-var init_redis = __esm({
-  "server/cache/redis.ts"() {
-    init_env();
-    redisClientInstance = null;
-    redisCooldownUntil = 0;
-    hasLoggedOfflineWarning = false;
-    REDIS_COOLDOWN_MS = 3e4;
   }
 });
 
@@ -537,13 +336,22 @@ function getPgPool() {
     const rawUrl = env.DATABASE_URL?.trim() ?? "";
     const cleanUrl = rawUrl.startsWith('"') && rawUrl.endsWith('"') || rawUrl.startsWith("'") && rawUrl.endsWith("'") ? rawUrl.slice(1, -1).trim() : rawUrl;
     const useConnectionString = Boolean(cleanUrl && !cleanUrl.includes("CHANGE_ME"));
-    const poolMin = process.env.VERCEL ? 0 : env.DB_POOL_MIN;
+    if (process.env.VERCEL && !useConnectionString && env.POSTGRES_HOST === "localhost") {
+      throw new ServiceUnavailableError(
+        "Vari\xE1vel DATABASE_URL n\xE3o configurada nas Environment Variables da Vercel.",
+        "DATABASE_NOT_CONFIGURED"
+      );
+    }
+    const isVercel = Boolean(process.env.VERCEL);
+    const poolMin = isVercel ? 0 : env.DB_POOL_MIN;
+    const poolMax = isVercel ? Math.min(env.DB_POOL_MAX, 5) : env.DB_POOL_MAX;
+    const idleTimeoutMillis = isVercel ? 1e4 : 3e4;
     poolInstance = new Pool(
       useConnectionString ? {
         connectionString: cleanUrl,
         min: poolMin,
-        max: env.DB_POOL_MAX,
-        idleTimeoutMillis: 3e4,
+        max: poolMax,
+        idleTimeoutMillis,
         connectionTimeoutMillis: 1e4,
         ssl: buildSslConfig(cleanUrl)
       } : {
@@ -553,8 +361,8 @@ function getPgPool() {
         user: env.POSTGRES_USER,
         password: env.POSTGRES_PASSWORD,
         min: poolMin,
-        max: env.DB_POOL_MAX,
-        idleTimeoutMillis: 3e4,
+        max: poolMax,
+        idleTimeoutMillis,
         connectionTimeoutMillis: 1e4,
         ssl: buildSslConfig()
       }
@@ -595,6 +403,7 @@ var poolInstance;
 var init_pool = __esm({
   "server/db/pool.ts"() {
     init_env();
+    init_errors();
     poolInstance = null;
   }
 });
@@ -1225,7 +1034,27 @@ function mapUserRow(row) {
     updatedAt: row.updated_at.toISOString()
   };
 }
-async function findUserByFirebaseUid(firebaseUid) {
+function resolveSafeFullName(rawName, email) {
+  const trimmedName = rawName?.trim() ?? "";
+  if (trimmedName.length >= 2) {
+    return trimmedName.slice(0, 160);
+  }
+  const emailPrefix = email.split("@")[0]?.trim() ?? "";
+  if (emailPrefix.length >= 2) {
+    return emailPrefix.slice(0, 160);
+  }
+  return "Usu\xE1rio 5Play";
+}
+function isPlaceholderFullName(currentFullName, email) {
+  const trimmed = currentFullName.trim();
+  if (trimmed === "Usu\xE1rio 5Play") return true;
+  const emailPrefix = email.split("@")[0]?.trim() ?? "";
+  return Boolean(emailPrefix && trimmed.toLowerCase() === emailPrefix.toLowerCase());
+}
+function getPgErrorCode(err) {
+  return typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
+}
+async function findUserByFirebaseUid(firebaseUid, client) {
   const res = await dbQuery(
     `
     SELECT id, firebase_uid, email::TEXT, full_name, professional_register, phone,
@@ -1234,11 +1063,26 @@ async function findUserByFirebaseUid(firebaseUid) {
     WHERE firebase_uid = $1
     LIMIT 1
     `,
-    [firebaseUid]
+    [firebaseUid],
+    client
   );
   return res.rows[0] ? mapUserRow(res.rows[0]) : null;
 }
-async function findUserById(userId) {
+async function findUserByEmail(email, client) {
+  const res = await dbQuery(
+    `
+    SELECT id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+           is_active, last_login_at, created_at, updated_at
+    FROM public.users
+    WHERE email = $1
+    LIMIT 1
+    `,
+    [email.trim().toLowerCase()],
+    client
+  );
+  return res.rows[0] ? mapUserRow(res.rows[0]) : null;
+}
+async function findUserById(userId, client) {
   const res = await dbQuery(
     `
     SELECT id, firebase_uid, email::TEXT, full_name, professional_register, phone,
@@ -1247,18 +1091,16 @@ async function findUserById(userId) {
     WHERE id = $1
     LIMIT 1
     `,
-    [userId]
+    [userId],
+    client
   );
   return res.rows[0] ? mapUserRow(res.rows[0]) : null;
-}
-async function touchUserLastLogin(userId) {
-  await dbQuery(`UPDATE public.users SET last_login_at = NOW() WHERE id = $1`, [userId]);
 }
 async function updateUserProfile(userId, input) {
   const sets = [];
   const params = [];
   if (input.fullName !== void 0) {
-    params.push(input.fullName);
+    params.push(input.fullName.trim());
     sets.push(`full_name = $${params.length}`);
   }
   if (input.professionalRegister !== void 0) {
@@ -1285,7 +1127,7 @@ async function updateUserProfile(userId, input) {
   );
   return res.rows[0] ? mapUserRow(res.rows[0]) : null;
 }
-async function listActiveMembershipsByUserId(userId) {
+async function listActiveMembershipsByUserId(userId, client) {
   const res = await dbQuery(
     `
     SELECT
@@ -1306,7 +1148,8 @@ async function listActiveMembershipsByUserId(userId) {
       AND m.revoked_at IS NULL
     ORDER BY c.name ASC, m.role ASC
     `,
-    [userId]
+    [userId],
+    client
   );
   return res.rows.map((r) => ({
     id: r.id,
@@ -1320,7 +1163,7 @@ async function listActiveMembershipsByUserId(userId) {
     isActive: r.is_active
   }));
 }
-async function listUserAccessibleClubs(userId) {
+async function listUserAccessibleClubs(userId, client) {
   const res = await dbQuery(
     `
     SELECT DISTINCT
@@ -1333,7 +1176,8 @@ async function listUserAccessibleClubs(userId) {
       AND c.is_active = TRUE
     ORDER BY c.name ASC
     `,
-    [userId]
+    [userId],
+    client
   );
   return res.rows.map((r) => ({
     id: r.id,
@@ -1345,6 +1189,291 @@ async function listUserAccessibleClubs(userId) {
     logoStorageKey: r.logo_storage_key,
     isActive: r.is_active
   }));
+}
+async function upsertAndLinkUserInTx(client, identity) {
+  const normalizedEmail = identity.email.trim().toLowerCase();
+  const safeDisplayName = resolveSafeFullName(identity.fullName, normalizedEmail);
+  const byUidRes = await client.query(
+    `
+    SELECT id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+           is_active, last_login_at, created_at, updated_at
+    FROM public.users
+    WHERE firebase_uid = $1
+    FOR UPDATE
+    `,
+    [identity.firebaseUid]
+  );
+  if (byUidRes.rows[0]) {
+    const existing = mapUserRow(byUidRes.rows[0]);
+    if (!existing.isActive) {
+      throw new ForbiddenError(
+        "Usu\xE1rio desativado no 5Play Sports Scout.",
+        "USER_INACTIVE"
+      );
+    }
+    const emailChanged = existing.email.toLowerCase() !== normalizedEmail;
+    const shouldUpgradeName = Boolean(identity.fullName && identity.fullName.trim().length >= 2) && isPlaceholderFullName(existing.fullName, existing.email);
+    let nextEmail = existing.email;
+    if (emailChanged && identity.emailVerified) {
+      const emailOwner = await findUserByEmail(normalizedEmail, client);
+      if (emailOwner && emailOwner.id !== existing.id) {
+        throw new ConflictError(
+          "Este e-mail j\xE1 est\xE1 associado a outro cadastro no PostgreSQL.",
+          "EMAIL_ALREADY_IN_USE"
+        );
+      }
+      nextEmail = normalizedEmail;
+    }
+    const nextFullName = shouldUpgradeName ? safeDisplayName : existing.fullName;
+    const updatedRes = await client.query(
+      `
+      UPDATE public.users
+      SET email = $1,
+          full_name = $2,
+          last_login_at = NOW()
+      WHERE id = $3
+      RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+                is_active, last_login_at, created_at, updated_at
+      `,
+      [nextEmail, nextFullName, existing.id]
+    );
+    return mapUserRow(updatedRes.rows[0]);
+  }
+  const byEmailRes = await client.query(
+    `
+    SELECT id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+           is_active, last_login_at, created_at, updated_at
+    FROM public.users
+    WHERE email = $1
+    FOR UPDATE
+    `,
+    [normalizedEmail]
+  );
+  if (byEmailRes.rows[0]) {
+    const existingByEmail = mapUserRow(byEmailRes.rows[0]);
+    if (!existingByEmail.isActive) {
+      throw new ForbiddenError(
+        "Usu\xE1rio desativado no 5Play Sports Scout.",
+        "USER_INACTIVE"
+      );
+    }
+    if (!identity.emailVerified) {
+      throw new ForbiddenError(
+        "Este e-mail j\xE1 possui uma conta vinculada. Entre com Google ou confirme a propriedade do e-mail.",
+        "EMAIL_ACCOUNT_CONFLICT"
+      );
+    }
+    const shouldUpgradeName = Boolean(identity.fullName && identity.fullName.trim().length >= 2) && isPlaceholderFullName(existingByEmail.fullName, existingByEmail.email);
+    const relinkedRes = await client.query(
+      `
+      UPDATE public.users
+      SET firebase_uid = $1,
+          full_name = $2,
+          last_login_at = NOW()
+      WHERE id = $3
+      RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+                is_active, last_login_at, created_at, updated_at
+      `,
+      [
+        identity.firebaseUid,
+        shouldUpgradeName ? safeDisplayName : existingByEmail.fullName,
+        existingByEmail.id
+      ]
+    );
+    return mapUserRow(relinkedRes.rows[0]);
+  }
+  try {
+    await client.query("SAVEPOINT insert_firebase_user");
+    const insertedRes = await client.query(
+      `
+      INSERT INTO public.users (firebase_uid, email, full_name, is_active, last_login_at)
+      VALUES ($1, $2, $3, TRUE, NOW())
+      RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+                is_active, last_login_at, created_at, updated_at
+      `,
+      [identity.firebaseUid, normalizedEmail, safeDisplayName]
+    );
+    await client.query("RELEASE SAVEPOINT insert_firebase_user");
+    return mapUserRow(insertedRes.rows[0]);
+  } catch (err) {
+    await client.query("ROLLBACK TO SAVEPOINT insert_firebase_user").catch(() => void 0);
+    if (getPgErrorCode(err) !== "23505") {
+      throw err;
+    }
+    const racedByUid = await findUserByFirebaseUid(identity.firebaseUid, client);
+    if (racedByUid) {
+      if (!racedByUid.isActive) {
+        throw new ForbiddenError("Usu\xE1rio desativado no 5Play Sports Scout.", "USER_INACTIVE");
+      }
+      return racedByUid;
+    }
+    const racedByEmail = await findUserByEmail(normalizedEmail, client);
+    if (racedByEmail) {
+      if (!racedByEmail.isActive) {
+        throw new ForbiddenError("Usu\xE1rio desativado no 5Play Sports Scout.", "USER_INACTIVE");
+      }
+      if (!identity.emailVerified) {
+        throw new ForbiddenError(
+          "Este e-mail j\xE1 possui uma conta vinculada. Entre com Google ou confirme a propriedade do e-mail.",
+          "EMAIL_ACCOUNT_CONFLICT"
+        );
+      }
+      const linkedRes = await client.query(
+        `
+        UPDATE public.users
+        SET firebase_uid = $1,
+            last_login_at = NOW()
+        WHERE id = $2
+        RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+                  is_active, last_login_at, created_at, updated_at
+        `,
+        [identity.firebaseUid, racedByEmail.id]
+      );
+      return mapUserRow(linkedRes.rows[0]);
+    }
+    throw err;
+  }
+}
+async function claimPendingInvitationsInTx(client, input) {
+  const pendingRes = await client.query(
+    `
+    SELECT id, club_id, category_id, role, invited_by_user_id
+    FROM public.club_email_invitations
+    WHERE email = $1
+      AND status = 'pendente'
+      AND expires_at > NOW()
+    FOR UPDATE
+    `,
+    [input.email.trim().toLowerCase()]
+  );
+  if (pendingRes.rows.length === 0) {
+    return { claimedCount: 0, awaitingVerificationCount: 0 };
+  }
+  if (!input.emailVerified) {
+    return { claimedCount: 0, awaitingVerificationCount: pendingRes.rows.length };
+  }
+  for (const inv of pendingRes.rows) {
+    await client.query(
+      `
+      INSERT INTO public.user_club_memberships (
+        user_id, club_id, category_id, role, is_active, granted_by_user_id
+      )
+      VALUES ($1, $2, $3, $4::public.rbac_role, TRUE, $5)
+      ON CONFLICT (
+        user_id,
+        club_id,
+        COALESCE(category_id, '00000000-0000-0000-0000-000000000000'::UUID),
+        role
+      )
+      WHERE is_active = TRUE
+      DO UPDATE SET updated_at = NOW()
+      `,
+      [input.userId, inv.club_id, inv.category_id, inv.role, inv.invited_by_user_id]
+    );
+    await client.query(
+      `
+      UPDATE public.club_email_invitations
+      SET status = 'aceito',
+          accepted_by_user_id = $2,
+          accepted_at = NOW()
+      WHERE id = $1
+      `,
+      [inv.id, input.userId]
+    );
+  }
+  return { claimedCount: pendingRes.rows.length, awaitingVerificationCount: 0 };
+}
+async function grantBootstrapAdminMembershipsInTx(client, input) {
+  const bootstrapEmails = getBootstrapAdminEmails();
+  const normalized = input.email.trim().toLowerCase();
+  if (!bootstrapEmails.has(normalized)) {
+    return;
+  }
+  if (!input.emailVerified && process.env.NODE_ENV === "production") {
+    return;
+  }
+  const existingCount = await client.query(
+    `
+    SELECT COUNT(*)::int AS total
+    FROM public.user_club_memberships
+    WHERE user_id = $1 AND is_active = TRUE AND revoked_at IS NULL
+    `,
+    [input.userId]
+  );
+  if ((existingCount.rows[0]?.total ?? 0) > 0) {
+    return;
+  }
+  const clubs = await client.query(
+    `SELECT id FROM public.clubs WHERE is_active = TRUE ORDER BY created_at ASC`
+  );
+  if (clubs.rows.length === 0) {
+    await client.query(
+      `
+      INSERT INTO public.clubs (name, short_code, country)
+      VALUES ('5Play Sports FC', '5PLAY', 'Brasil')
+      ON CONFLICT (short_code) DO NOTHING
+      `
+    );
+    const seededClubs = await client.query(
+      `SELECT id FROM public.clubs WHERE is_active = TRUE ORDER BY created_at ASC`
+    );
+    clubs.rows.push(...seededClubs.rows);
+  }
+  for (const club of clubs.rows) {
+    await client.query(
+      `
+      INSERT INTO public.user_club_memberships (user_id, club_id, category_id, role, is_active)
+      VALUES ($1, $2, NULL, 'diretor', TRUE)
+      ON CONFLICT (
+        user_id,
+        club_id,
+        COALESCE(category_id, '00000000-0000-0000-0000-000000000000'::UUID),
+        role
+      )
+      WHERE is_active = TRUE
+      DO NOTHING
+      `,
+      [input.userId, club.id]
+    );
+  }
+}
+async function syncFirebaseSessionUser(identity) {
+  return withTransaction(async (client) => {
+    const dbUser = await upsertAndLinkUserInTx(client, identity);
+    const inviteOutcome = await claimPendingInvitationsInTx(client, {
+      userId: dbUser.id,
+      email: dbUser.email,
+      emailVerified: identity.emailVerified
+    });
+    await grantBootstrapAdminMembershipsInTx(client, {
+      userId: dbUser.id,
+      email: dbUser.email,
+      emailVerified: identity.emailVerified
+    });
+    const [memberships, clubs] = await Promise.all([
+      listActiveMembershipsByUserId(dbUser.id, client),
+      listUserAccessibleClubs(dbUser.id, client)
+    ]);
+    return {
+      user: {
+        id: dbUser.id,
+        firebaseUid: dbUser.firebaseUid,
+        email: dbUser.email,
+        fullName: dbUser.fullName,
+        professionalRegister: dbUser.professionalRegister,
+        phone: dbUser.phone,
+        isActive: dbUser.isActive,
+        memberships
+      },
+      clubs,
+      session: {
+        emailVerified: identity.emailVerified,
+        signInProvider: identity.signInProvider,
+        newlyClaimedInvitations: inviteOutcome.claimedCount,
+        pendingInvitationsAwaitingVerification: inviteOutcome.awaitingVerificationCount
+      }
+    };
+  });
 }
 async function listClubCategories(clubId) {
   const res = await dbQuery(
@@ -1421,238 +1550,47 @@ async function revokeClubMembership(membershipId, clubId) {
   );
   return (res.rowCount ?? 0) > 0;
 }
-async function findUserByEmail(email) {
-  const res = await dbQuery(
-    `
-    SELECT id, firebase_uid, email::TEXT, full_name, professional_register, phone,
-           is_active, last_login_at, created_at, updated_at
-    FROM public.users
-    WHERE email = $1
-    LIMIT 1
-    `,
-    [email.trim()]
-  );
-  return res.rows[0] ? mapUserRow(res.rows[0]) : null;
-}
-async function upsertAndLinkFirebaseUser(input) {
-  const normalizedEmail = input.email.trim().toLowerCase();
-  const displayName = input.fullName && input.fullName.trim().length >= 2 ? input.fullName.trim() : normalizedEmail.split("@")[0] || "Usu\xE1rio 5Play";
-  const existingByUid = await findUserByFirebaseUid(input.firebaseUid);
-  if (existingByUid) {
-    if (input.fullName && input.fullName.trim().length >= 2 && existingByUid.fullName === normalizedEmail.split("@")[0]) {
-      const refreshed = await dbQuery(
-        `
-        UPDATE public.users
-        SET full_name = $1
-        WHERE id = $2
-        RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
-                  is_active, last_login_at, created_at, updated_at
-        `,
-        [displayName, existingByUid.id]
-      );
-      if (refreshed.rows[0]) {
-        return mapUserRow(refreshed.rows[0]);
-      }
-    }
-    return existingByUid;
-  }
-  const existingByEmail = await findUserByEmail(normalizedEmail);
-  if (existingByEmail) {
-    if (!input.emailVerified) {
-      throw new ForbiddenError(
-        "Este e-mail j\xE1 possui uma conta vinculada. Entre com Google ou confirme a propriedade do e-mail.",
-        "EMAIL_ACCOUNT_CONFLICT"
-      );
-    }
-    const updated = await dbQuery(
-      `
-      UPDATE public.users
-      SET firebase_uid = $1,
-          full_name = CASE WHEN length(btrim(full_name)) < 2 THEN $2 ELSE full_name END
-      WHERE id = $3
-      RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
-                is_active, last_login_at, created_at, updated_at
-      `,
-      [input.firebaseUid, displayName, existingByEmail.id]
-    );
-    return mapUserRow(updated.rows[0]);
-  }
+async function createClubWithDirector(input) {
   try {
-    const inserted = await dbQuery(
-      `
-      INSERT INTO public.users (firebase_uid, email, full_name, is_active)
-      VALUES ($1, $2, $3, TRUE)
-      ON CONFLICT (firebase_uid) DO UPDATE
-        SET last_login_at = NOW()
-      RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
-                is_active, last_login_at, created_at, updated_at
-      `,
-      [input.firebaseUid, normalizedEmail, displayName]
-    );
-    return mapUserRow(inserted.rows[0]);
-  } catch (err) {
-    const pgCode = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
-    if (pgCode === "23505") {
-      const racedByUid = await findUserByFirebaseUid(input.firebaseUid);
-      if (racedByUid) return racedByUid;
-      const racedByEmail = await findUserByEmail(normalizedEmail);
-      if (racedByEmail && input.emailVerified) {
-        const linked = await dbQuery(
-          `
-          UPDATE public.users
-          SET firebase_uid = $1
-          WHERE id = $2
-          RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
-                    is_active, last_login_at, created_at, updated_at
-          `,
-          [input.firebaseUid, racedByEmail.id]
-        );
-        if (linked.rows[0]) {
-          return mapUserRow(linked.rows[0]);
-        }
-      }
-    }
-    throw err;
-  }
-}
-async function claimPendingInvitationsForUser(input) {
-  if (!input.emailVerified) {
-    return 0;
-  }
-  return withTransaction(async (client) => {
-    const pendingRes = await client.query(
-      `
-      SELECT id, club_id, category_id, role, invited_by_user_id
-      FROM public.club_email_invitations
-      WHERE email = $1
-        AND status = 'pendente'
-        AND expires_at > NOW()
-      FOR UPDATE
-      `,
-      [input.email.trim()]
-    );
-    if (pendingRes.rows.length === 0) {
-      return 0;
-    }
-    for (const inv of pendingRes.rows) {
+    return await withTransaction(async (client) => {
+      const clubRes = await client.query(
+        `
+        INSERT INTO public.clubs (name, short_code, country, city, state_uf)
+        VALUES ($1, UPPER($2), $3, $4, $5)
+        RETURNING id, name, short_code, country, city, state_uf, logo_storage_key, is_active
+        `,
+        [input.name, input.shortCode, input.country, input.city, input.stateUf]
+      );
+      const club = clubRes.rows[0];
       await client.query(
         `
         INSERT INTO public.user_club_memberships (
           user_id, club_id, category_id, role, is_active, granted_by_user_id
         )
-        VALUES ($1, $2, $3, $4::public.rbac_role, TRUE, $5)
-        ON CONFLICT (
-          user_id,
-          club_id,
-          COALESCE(category_id, '00000000-0000-0000-0000-000000000000'::UUID),
-          role
-        )
-        WHERE is_active = TRUE
-        DO UPDATE SET updated_at = NOW()
+        VALUES ($1, $2, NULL, 'diretor', TRUE, $1)
         `,
-        [input.userId, inv.club_id, inv.category_id, inv.role, inv.invited_by_user_id]
+        [input.directorUserId, club.id]
       );
-      await client.query(
-        `
-        UPDATE public.club_email_invitations
-        SET status = 'aceito',
-            accepted_by_user_id = $2,
-            accepted_at = NOW()
-        WHERE id = $1
-        `,
-        [inv.id, input.userId]
+      return {
+        id: club.id,
+        name: club.name,
+        shortCode: club.short_code,
+        country: club.country,
+        city: club.city,
+        stateUf: club.state_uf,
+        logoStorageKey: club.logo_storage_key,
+        isActive: club.is_active
+      };
+    });
+  } catch (err) {
+    if (getPgErrorCode(err) === "23505") {
+      throw new ConflictError(
+        `J\xE1 existe um clube cadastrado com a sigla '${input.shortCode.trim().toUpperCase()}'.`,
+        "CLUB_CODE_EXISTS"
       );
     }
-    return pendingRes.rows.length;
-  });
-}
-async function grantBootstrapAdminMembershipsIfEligible(input) {
-  const bootstrapEmails = getBootstrapAdminEmails();
-  const normalized = input.email.trim().toLowerCase();
-  if (!bootstrapEmails.has(normalized)) {
-    return;
+    throw err;
   }
-  if (!input.emailVerified && process.env.NODE_ENV === "production") {
-    return;
-  }
-  await withTransaction(async (client) => {
-    const existingCount = await client.query(
-      `
-      SELECT COUNT(*)::int AS total
-      FROM public.user_club_memberships
-      WHERE user_id = $1 AND is_active = TRUE AND revoked_at IS NULL
-      `,
-      [input.userId]
-    );
-    if ((existingCount.rows[0]?.total ?? 0) > 0) {
-      return;
-    }
-    const clubs = await client.query(
-      `SELECT id FROM public.clubs WHERE is_active = TRUE ORDER BY created_at ASC`
-    );
-    if (clubs.rows.length === 0) {
-      await client.query(
-        `
-        INSERT INTO public.clubs (name, short_code, country)
-        VALUES ('5Play Sports FC', '5PLAY', 'Brasil')
-        ON CONFLICT (short_code) DO NOTHING
-        `
-      );
-      const seededClubs = await client.query(
-        `SELECT id FROM public.clubs WHERE is_active = TRUE ORDER BY created_at ASC`
-      );
-      clubs.rows.push(...seededClubs.rows);
-    }
-    for (const club of clubs.rows) {
-      await client.query(
-        `
-        INSERT INTO public.user_club_memberships (user_id, club_id, category_id, role, is_active)
-        VALUES ($1, $2, NULL, 'diretor', TRUE)
-        ON CONFLICT (
-          user_id,
-          club_id,
-          COALESCE(category_id, '00000000-0000-0000-0000-000000000000'::UUID),
-          role
-        )
-        WHERE is_active = TRUE
-        DO NOTHING
-        `,
-        [input.userId, club.id]
-      );
-    }
-  });
-}
-async function createClubWithDirector(input) {
-  return withTransaction(async (client) => {
-    const clubRes = await client.query(
-      `
-      INSERT INTO public.clubs (name, short_code, country, city, state_uf)
-      VALUES ($1, UPPER($2), $3, $4, $5)
-      RETURNING id, name, short_code, country, city, state_uf, logo_storage_key, is_active
-      `,
-      [input.name, input.shortCode, input.country, input.city, input.stateUf]
-    );
-    const club = clubRes.rows[0];
-    await client.query(
-      `
-      INSERT INTO public.user_club_memberships (
-        user_id, club_id, category_id, role, is_active, granted_by_user_id
-      )
-      VALUES ($1, $2, NULL, 'diretor', TRUE, $1)
-      `,
-      [input.directorUserId, club.id]
-    );
-    return {
-      id: club.id,
-      name: club.name,
-      shortCode: club.short_code,
-      country: club.country,
-      city: club.city,
-      stateUf: club.state_uf,
-      logoStorageKey: club.logo_storage_key,
-      isActive: club.is_active
-    };
-  });
 }
 async function listClubInvitations(clubId) {
   const res = await dbQuery(
@@ -1700,7 +1638,13 @@ async function createClubInvitation(input) {
       updated_at = NOW()
     RETURNING id
     `,
-    [input.clubId, input.email.trim(), input.categoryId, input.role, input.invitedByUserId]
+    [
+      input.clubId,
+      input.email.trim().toLowerCase(),
+      input.categoryId,
+      input.role,
+      input.invitedByUserId
+    ]
   );
   return { id: res.rows[0].id };
 }
@@ -1723,25 +1667,266 @@ var init_usersRepository = __esm({
   }
 });
 
-// server/middlewares/auth.ts
-import { cert, getApps, initializeApp } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
-function stripQuotes2(v) {
-  const trimmed = v.trim();
+// server/cache/redis.ts
+import { Redis } from "ioredis";
+function stripQuotes(raw) {
+  if (!raw) return "";
+  const trimmed = raw.trim();
   if (trimmed.startsWith('"') && trimmed.endsWith('"') || trimmed.startsWith("'") && trimmed.endsWith("'")) {
     return trimmed.slice(1, -1).trim();
   }
   return trimmed;
 }
+function getEffectiveRedisUrl() {
+  const candidate = stripQuotes(env.REDIS_URL) || stripQuotes(env.UPSTASH_REDIS_URL);
+  if (!candidate || candidate.includes("CHANGE_ME") || candidate.includes("YOUR_UPSTASH")) {
+    return null;
+  }
+  return candidate;
+}
+function getSanitizedRedisTarget() {
+  const urlStr = getEffectiveRedisUrl();
+  if (urlStr) {
+    try {
+      const parsed2 = new URL(urlStr);
+      return `${parsed2.hostname}:${parsed2.port || "6379"}`;
+    } catch {
+      return "REDIS_URL (inv\xE1lida)";
+    }
+  }
+  return `${env.REDIS_HOST}:${env.REDIS_PORT}`;
+}
+function buildUrlRedisOptions(urlStr, forBullMq) {
+  const parsed2 = new URL(urlStr);
+  const useTls = parsed2.protocol === "rediss:" || env.REDIS_TLS_ENABLED;
+  const dbIndex = parsed2.pathname && parsed2.pathname.length > 1 ? Number(parsed2.pathname.slice(1)) : 0;
+  const options = {
+    host: parsed2.hostname,
+    port: Number(parsed2.port || 6379),
+    username: parsed2.username ? decodeURIComponent(parsed2.username) : void 0,
+    password: parsed2.password ? decodeURIComponent(parsed2.password) : void 0,
+    ...dbIndex > 0 ? { db: dbIndex } : {},
+    connectTimeout: 8e3,
+    enableReadyCheck: false,
+    maxRetriesPerRequest: forBullMq ? null : 1,
+    ...useTls ? {
+      tls: {
+        rejectUnauthorized: true,
+        servername: parsed2.hostname
+      }
+    } : {}
+  };
+  if (!forBullMq) {
+    options.lazyConnect = true;
+    options.retryStrategy = (times) => {
+      if (times >= 2) {
+        redisCooldownUntil = Date.now() + REDIS_COOLDOWN_MS;
+        return null;
+      }
+      return 200;
+    };
+  } else {
+    options.retryStrategy = (times) => Math.min(times * 500, 1e4);
+  }
+  return options;
+}
+function buildBaseRedisOptions(forBullMq = false) {
+  const options = {
+    host: env.REDIS_HOST,
+    port: env.REDIS_PORT,
+    db: env.REDIS_DB,
+    lazyConnect: true,
+    enableReadyCheck: false,
+    connectTimeout: 8e3,
+    maxRetriesPerRequest: forBullMq ? null : 1,
+    retryStrategy: (times) => {
+      if (forBullMq) {
+        return Math.min(times * 500, 1e4);
+      }
+      if (times >= 2) {
+        redisCooldownUntil = Date.now() + REDIS_COOLDOWN_MS;
+        return null;
+      }
+      return 200;
+    }
+  };
+  if (env.REDIS_PASSWORD && !env.REDIS_PASSWORD.includes("CHANGE_ME")) {
+    options.password = env.REDIS_PASSWORD;
+  }
+  if (env.REDIS_TLS_ENABLED) {
+    options.tls = { rejectUnauthorized: true, servername: env.REDIS_HOST };
+  }
+  return options;
+}
+function getBullMqConnectionOptions() {
+  const urlStr = getEffectiveRedisUrl();
+  if (urlStr) {
+    const opts = buildUrlRedisOptions(urlStr, true);
+    return {
+      host: opts.host,
+      port: opts.port,
+      username: opts.username,
+      password: opts.password,
+      ...opts.db ? { db: opts.db } : {},
+      maxRetriesPerRequest: null,
+      enableReadyCheck: false,
+      ...opts.tls ? { tls: opts.tls } : {}
+    };
+  }
+  const base = buildBaseRedisOptions(true);
+  return {
+    host: base.host,
+    port: base.port,
+    password: base.password,
+    db: base.db,
+    maxRetriesPerRequest: null,
+    enableReadyCheck: false,
+    ...base.tls ? { tls: base.tls } : {}
+  };
+}
+function getRedisClient() {
+  if (redisClientInstance && redisClientInstance.status === "end") {
+    redisClientInstance = null;
+  }
+  if (!redisClientInstance) {
+    const urlStr = getEffectiveRedisUrl();
+    if (urlStr) {
+      redisClientInstance = new Redis(buildUrlRedisOptions(urlStr, false));
+    } else {
+      redisClientInstance = new Redis(buildBaseRedisOptions(false));
+    }
+    redisClientInstance.on("ready", () => {
+      redisCooldownUntil = 0;
+      hasLoggedOfflineWarning = false;
+    });
+    redisClientInstance.on("error", (err) => {
+      const code = err.code;
+      const isNetworkOrAuthFailure = code === "ECONNREFUSED" || code === "ENOTFOUND" || code === "ETIMEDOUT" || code === "EAI_AGAIN" || code === "ECONNRESET" || err.message.includes("ECONNREFUSED") || err.message.includes("WRONGPASS") || err.message.includes("NOAUTH");
+      if (isNetworkOrAuthFailure) {
+        redisCooldownUntil = Date.now() + REDIS_COOLDOWN_MS;
+        if (!hasLoggedOfflineWarning) {
+          hasLoggedOfflineWarning = true;
+          console.warn(
+            `[Redis] Indispon\xEDvel em ${getSanitizedRedisTarget()} (${err.message}) \u2014 operando em modo degradado at\xE9 reconex\xE3o.`
+          );
+        }
+        return;
+      }
+      console.warn("[Redis]", err.message);
+    });
+  }
+  return redisClientInstance;
+}
+async function ensureRedisConnected() {
+  if (Boolean(process.env.VERCEL) && !getEffectiveRedisUrl() && (env.REDIS_HOST === "localhost" || env.REDIS_HOST === "127.0.0.1")) {
+    throw new Error("Redis externo n\xE3o configurado no ambiente serverless.");
+  }
+  if (Date.now() < redisCooldownUntil) {
+    throw new Error("Redis em cooldown ap\xF3s falha de conex\xE3o.");
+  }
+  const client = getRedisClient();
+  if (client.status === "wait") {
+    await client.connect();
+  }
+  if (client.status !== "ready" && client.status !== "connecting" && client.status !== "connect") {
+    throw new Error(`Redis indispon\xEDvel (status: ${client.status}).`);
+  }
+  return client;
+}
+async function checkRedisHealth() {
+  try {
+    const client = await ensureRedisConnected();
+    const pong = await client.ping();
+    return pong === "PONG" ? "up" : "down";
+  } catch {
+    return "down";
+  }
+}
+async function getClubKpiEpoch(clubId) {
+  try {
+    const client = await ensureRedisConnected();
+    const raw = await client.get(`kpi:club:${clubId}:epoch`);
+    return raw ? Number(raw) : 1;
+  } catch {
+    return 1;
+  }
+}
+async function bumpClubKpiEpoch(clubId) {
+  try {
+    const client = await ensureRedisConnected();
+    return await client.incr(`kpi:club:${clubId}:epoch`);
+  } catch {
+    return 1;
+  }
+}
+async function getCachedJson(key) {
+  try {
+    const client = await ensureRedisConnected();
+    const raw = await client.get(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+async function setCachedJson(key, value, ttlSeconds = 300) {
+  try {
+    const client = await ensureRedisConnected();
+    await client.set(key, JSON.stringify(value), "EX", ttlSeconds);
+  } catch {
+  }
+}
+async function isTokenRevokedInCache(uid, tokenIatSeconds) {
+  try {
+    const client = await ensureRedisConnected();
+    const revokedAfterStr = await client.get(`auth:revoked_after:${uid}`);
+    if (!revokedAfterStr) return false;
+    return tokenIatSeconds <= Number(revokedAfterStr);
+  } catch {
+    return false;
+  }
+}
+async function markUserTokensRevokedInCache(uid, ttlSeconds = 3600) {
+  try {
+    const client = await ensureRedisConnected();
+    const nowSec = Math.floor(Date.now() / 1e3);
+    await client.set(`auth:revoked_after:${uid}`, String(nowSec), "EX", ttlSeconds);
+  } catch {
+  }
+}
+var redisClientInstance, redisCooldownUntil, hasLoggedOfflineWarning, REDIS_COOLDOWN_MS;
+var init_redis = __esm({
+  "server/cache/redis.ts"() {
+    init_env();
+    redisClientInstance = null;
+    redisCooldownUntil = 0;
+    hasLoggedOfflineWarning = false;
+    REDIS_COOLDOWN_MS = 3e4;
+  }
+});
+
+// server/services/firebaseAuthService.ts
+import { cert, getApps, initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+function stripQuotes2(value) {
+  if (!value) return "";
+  const trimmed = value.trim();
+  if (trimmed.startsWith('"') && trimmed.endsWith('"') || trimmed.startsWith("'") && trimmed.endsWith("'")) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+function resolveFirebaseProjectId() {
+  const rawAuthDomain = stripQuotes2(env.VITE_FIREBASE_AUTH_DOMAIN);
+  const inferredFromAuthDomain = rawAuthDomain.endsWith(".firebaseapp.com") ? rawAuthDomain.slice(0, -".firebaseapp.com".length) : "";
+  return stripQuotes2(
+    env.FIREBASE_PROJECT_ID || env.VITE_FIREBASE_PROJECT_ID || env.ID_DO_PROJETO_VITE_FIREBASE || inferredFromAuthDomain
+  );
+}
 function getFirebaseAdminApp() {
   if (firebaseApp) {
     return { app: firebaseApp, hasCert: firebaseHasCert };
   }
-  const rawAuthDomain = stripQuotes2(env.VITE_FIREBASE_AUTH_DOMAIN);
-  const inferredProjectId = rawAuthDomain.endsWith(".firebaseapp.com") ? rawAuthDomain.slice(0, -".firebaseapp.com".length) : "";
-  const projectId = stripQuotes2(
-    env.FIREBASE_PROJECT_ID || env.VITE_FIREBASE_PROJECT_ID || env.ID_DO_PROJETO_VITE_FIREBASE || inferredProjectId
-  );
+  const projectId = resolveFirebaseProjectId();
   const clientEmail = stripQuotes2(env.FIREBASE_CLIENT_EMAIL);
   const rawPrivateKey = stripQuotes2(env.FIREBASE_PRIVATE_KEY);
   const hasValidCert = Boolean(
@@ -1775,6 +1960,61 @@ function getFirebaseAdminApp() {
   }
   return { app: firebaseApp, hasCert: firebaseHasCert };
 }
+async function verifyFirebaseBearerToken(idToken) {
+  const { app, hasCert } = getFirebaseAdminApp();
+  const shouldCheckRevoked = hasCert ? env.FIREBASE_CHECK_REVOKED_TOKENS : false;
+  let decoded;
+  try {
+    decoded = await getAuth(app).verifyIdToken(idToken, shouldCheckRevoked);
+  } catch (err) {
+    const errCode = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
+    const message = err instanceof Error ? err.message : "Token Firebase inv\xE1lido.";
+    if (errCode === "auth/id-token-revoked" || message.includes("revoked")) {
+      throw new UnauthorizedError(
+        "Sess\xE3o Firebase revogada. Fa\xE7a login novamente.",
+        "TOKEN_REVOKED"
+      );
+    }
+    if (errCode === "auth/id-token-expired" || message.includes("expired")) {
+      throw new UnauthorizedError(
+        "Token Firebase expirado. Atualizando sess\xE3o...",
+        "TOKEN_EXPIRED"
+      );
+    }
+    throw new UnauthorizedError("Token Firebase ID inv\xE1lido ou expirado.", "INVALID_ID_TOKEN");
+  }
+  if (await isTokenRevokedInCache(decoded.uid, decoded.iat)) {
+    throw new UnauthorizedError("Sess\xE3o encerrada ou revogada.", "TOKEN_REVOKED");
+  }
+  const normalizedEmail = typeof decoded.email === "string" ? decoded.email.trim().toLowerCase() : "";
+  if (!normalizedEmail || !normalizedEmail.includes("@")) {
+    throw new ForbiddenError(
+      "Sua conta Firebase precisa possuir um endere\xE7o de e-mail v\xE1lido para acessar os clubes.",
+      "EMAIL_REQUIRED"
+    );
+  }
+  const signInProvider = typeof decoded.firebase?.sign_in_provider === "string" ? decoded.firebase.sign_in_provider : null;
+  return {
+    firebaseUid: decoded.uid,
+    email: normalizedEmail,
+    emailVerified: Boolean(decoded.email_verified),
+    fullName: typeof decoded.name === "string" && decoded.name.trim() ? decoded.name.trim() : null,
+    signInProvider,
+    issuedAtSeconds: decoded.iat
+  };
+}
+var firebaseApp, firebaseHasCert;
+var init_firebaseAuthService = __esm({
+  "server/services/firebaseAuthService.ts"() {
+    init_redis();
+    init_env();
+    init_errors();
+    firebaseApp = null;
+    firebaseHasCert = false;
+  }
+});
+
+// server/middlewares/auth.ts
 function extractBearerToken(req) {
   const authHeader = req.header("authorization");
   if (!authHeader) {
@@ -1789,47 +2029,21 @@ function extractBearerToken(req) {
 async function authenticateFirebaseUser(req, _res, next) {
   try {
     const idToken = extractBearerToken(req);
-    const { app, hasCert } = getFirebaseAdminApp();
-    const shouldCheckRevoked = hasCert ? env.FIREBASE_CHECK_REVOKED_TOKENS : false;
-    let decoded;
-    try {
-      decoded = await getAuth(app).verifyIdToken(idToken, shouldCheckRevoked);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Token Firebase inv\xE1lido.";
-      if (message.includes("revoked")) {
-        throw new UnauthorizedError("Sess\xE3o Firebase revogada. Fa\xE7a login novamente.", "TOKEN_REVOKED");
-      }
-      throw new UnauthorizedError("Token Firebase ID inv\xE1lido ou expirado.", "INVALID_ID_TOKEN");
+    const identity = await verifyFirebaseBearerToken(idToken);
+    req.firebaseIdentity = identity;
+    const dbUser = await findUserByFirebaseUid(identity.firebaseUid);
+    const needsFullSync = !dbUser || identity.emailVerified && dbUser.email.toLowerCase() !== identity.email || Boolean(identity.fullName) && isPlaceholderFullName(dbUser.fullName, dbUser.email);
+    if (needsFullSync) {
+      const synced = await syncFirebaseSessionUser(identity);
+      req.authUser = synced.user;
+      next();
+      return;
     }
-    if (await isTokenRevokedInCache(decoded.uid, decoded.iat)) {
-      throw new UnauthorizedError("Sess\xE3o encerrada ou revogada.", "TOKEN_REVOKED");
-    }
-    const email = (decoded.email ?? `${decoded.uid}@firebase.local`).trim().toLowerCase();
-    const emailVerified = Boolean(decoded.email_verified);
-    const fullName = typeof decoded.name === "string" ? decoded.name : null;
-    const dbUser = await upsertAndLinkFirebaseUser({
-      firebaseUid: decoded.uid,
-      email,
-      fullName,
-      emailVerified
-    });
     if (!dbUser.isActive) {
       throw new ForbiddenError(
         "Usu\xE1rio desativado no 5Play Sports Scout.",
         "USER_INACTIVE"
       );
-    }
-    if (decoded.email) {
-      await claimPendingInvitationsForUser({
-        userId: dbUser.id,
-        email: dbUser.email,
-        emailVerified
-      });
-      await grantBootstrapAdminMembershipsIfEligible({
-        userId: dbUser.id,
-        email: dbUser.email,
-        emailVerified
-      });
     }
     const memberships = await listActiveMembershipsByUserId(dbUser.id);
     req.authUser = {
@@ -1842,7 +2056,6 @@ async function authenticateFirebaseUser(req, _res, next) {
       isActive: dbUser.isActive,
       memberships
     };
-    touchUserLastLogin(dbUser.id).catch(() => void 0);
     next();
   } catch (err) {
     next(err);
@@ -1992,17 +2205,14 @@ async function recordAuditTrail(req, params) {
     console.error("[LGPD Audit Log Write Error]", err instanceof Error ? err.message : err);
   });
 }
-var firebaseApp, firebaseHasCert, ROLE_PRIORITY;
+var ROLE_PRIORITY;
 var init_auth = __esm({
   "server/middlewares/auth.ts"() {
-    init_redis();
-    init_env();
     init_athletesRepository();
     init_auditRepository();
     init_usersRepository();
+    init_firebaseAuthService();
     init_errors();
-    firebaseApp = null;
-    firebaseHasCert = false;
     ROLE_PRIORITY = {
       diretor: 1,
       coordenador_tecnico: 2,
@@ -4663,12 +4873,47 @@ var init_performanceController = __esm({
 });
 
 // server/controllers/usersController.ts
-async function getMeHandler(req, res, next) {
+async function syncSessionHandler(req, res, next) {
   try {
-    if (!req.authUser) {
+    if (!req.firebaseIdentity) {
       throw new UnauthorizedError();
     }
-    res.status(200).json({ data: req.authUser });
+    const synced = await syncFirebaseSessionUser(req.firebaseIdentity);
+    req.authUser = synced.user;
+    await recordAuditTrail(req, {
+      action: "LOGIN",
+      resourceTable: "users",
+      resourceId: synced.user.id,
+      changesJson: {
+        provider: synced.session.signInProvider,
+        emailVerified: synced.session.emailVerified,
+        newlyClaimedInvitations: synced.session.newlyClaimedInvitations
+      }
+    });
+    res.status(200).json({ data: synced });
+  } catch (err) {
+    next(err);
+  }
+}
+async function logoutSessionHandler(req, res, next) {
+  try {
+    if (!req.firebaseIdentity) {
+      throw new UnauthorizedError();
+    }
+    await markUserTokensRevokedInCache(req.firebaseIdentity.firebaseUid);
+    res.status(200).json({ data: { loggedOut: true } });
+  } catch (err) {
+    next(err);
+  }
+}
+async function getMeHandler(req, res, next) {
+  try {
+    if (!req.firebaseIdentity) {
+      throw new UnauthorizedError();
+    }
+    const synced = await syncFirebaseSessionUser(req.firebaseIdentity);
+    req.authUser = synced.user;
+    res.status(200).json({ data: synced.user });
   } catch (err) {
     next(err);
   }
@@ -4679,13 +4924,28 @@ async function patchMeHandler(req, res, next) {
       throw new UnauthorizedError();
     }
     const updated = await updateUserProfile(req.authUser.id, req.body);
+    if (!updated) {
+      throw new NotFoundError("Usu\xE1rio n\xE3o encontrado.");
+    }
+    const memberships = await listActiveMembershipsByUserId(updated.id);
     await recordAuditTrail(req, {
       action: "UPDATE",
       resourceTable: "users",
-      resourceId: req.authUser.id,
+      resourceId: updated.id,
       changesJson: { updatedFields: Object.keys(req.body) }
     });
-    res.status(200).json({ data: updated });
+    res.status(200).json({
+      data: {
+        id: updated.id,
+        firebaseUid: updated.firebaseUid,
+        email: updated.email,
+        fullName: updated.fullName,
+        professionalRegister: updated.professionalRegister,
+        phone: updated.phone,
+        isActive: updated.isActive,
+        memberships
+      }
+    });
   } catch (err) {
     next(err);
   }
@@ -4836,6 +5096,7 @@ async function revokeClubInvitationHandler(req, res, next) {
 }
 var init_usersController = __esm({
   "server/controllers/usersController.ts"() {
+    init_redis();
     init_auth();
     init_usersRepository();
     init_errors();
@@ -5508,6 +5769,8 @@ var init_apiRouter = __esm({
     apiRouter.get("/status", statusCheckHandler);
     apiRouter.use(authenticateFirebaseUser);
     apiRouter.use(redisRateLimiter());
+    apiRouter.post("/auth/session", syncSessionHandler);
+    apiRouter.post("/auth/logout", logoutSessionHandler);
     apiRouter.get("/me", getMeHandler);
     apiRouter.patch("/me", validateRequest({ body: updateProfileSchema }), patchMeHandler);
     apiRouter.get("/clubs", listMyClubsHandler);

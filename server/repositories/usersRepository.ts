@@ -1,8 +1,14 @@
 import type { PoolClient } from 'pg';
 import { getBootstrapAdminEmails } from '../config/env.ts';
 import { dbQuery, withTransaction } from '../db/pool.ts';
-import type { RbacRole, UserMembership } from '../types/domain.ts';
-import { ForbiddenError } from '../utils/errors.ts';
+import type {
+  AuthenticatedUser,
+  AuthSessionMeta,
+  RbacRole,
+  UserMembership,
+  VerifiedFirebaseIdentity,
+} from '../types/domain.ts';
+import { ConflictError, ForbiddenError } from '../utils/errors.ts';
 
 export interface DbUser {
   id: string;
@@ -37,6 +43,12 @@ export interface CategorySummary {
   isActive: boolean;
 }
 
+export interface SyncedFirebaseSessionResult {
+  user: AuthenticatedUser;
+  clubs: ClubSummary[];
+  session: AuthSessionMeta;
+}
+
 interface UserRow {
   id: string;
   firebase_uid: string;
@@ -65,7 +77,35 @@ function mapUserRow(row: UserRow): DbUser {
   };
 }
 
-export async function findUserByFirebaseUid(firebaseUid: string): Promise<DbUser | null> {
+export function resolveSafeFullName(rawName: string | null | undefined, email: string): string {
+  const trimmedName = rawName?.trim() ?? '';
+  if (trimmedName.length >= 2) {
+    return trimmedName.slice(0, 160);
+  }
+  const emailPrefix = email.split('@')[0]?.trim() ?? '';
+  if (emailPrefix.length >= 2) {
+    return emailPrefix.slice(0, 160);
+  }
+  return 'Usuário 5Play';
+}
+
+export function isPlaceholderFullName(currentFullName: string, email: string): boolean {
+  const trimmed = currentFullName.trim();
+  if (trimmed === 'Usuário 5Play') return true;
+  const emailPrefix = email.split('@')[0]?.trim() ?? '';
+  return Boolean(emailPrefix && trimmed.toLowerCase() === emailPrefix.toLowerCase());
+}
+
+function getPgErrorCode(err: unknown): string {
+  return typeof err === 'object' && err !== null && 'code' in err
+    ? String((err as { code?: string }).code)
+    : '';
+}
+
+export async function findUserByFirebaseUid(
+  firebaseUid: string,
+  client?: PoolClient,
+): Promise<DbUser | null> {
   const res = await dbQuery<UserRow>(
     `
     SELECT id, firebase_uid, email::TEXT, full_name, professional_register, phone,
@@ -75,11 +115,30 @@ export async function findUserByFirebaseUid(firebaseUid: string): Promise<DbUser
     LIMIT 1
     `,
     [firebaseUid],
+    client,
   );
   return res.rows[0] ? mapUserRow(res.rows[0]) : null;
 }
 
-export async function findUserById(userId: string): Promise<DbUser | null> {
+export async function findUserByEmail(
+  email: string,
+  client?: PoolClient,
+): Promise<DbUser | null> {
+  const res = await dbQuery<UserRow>(
+    `
+    SELECT id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+           is_active, last_login_at, created_at, updated_at
+    FROM public.users
+    WHERE email = $1
+    LIMIT 1
+    `,
+    [email.trim().toLowerCase()],
+    client,
+  );
+  return res.rows[0] ? mapUserRow(res.rows[0]) : null;
+}
+
+export async function findUserById(userId: string, client?: PoolClient): Promise<DbUser | null> {
   const res = await dbQuery<UserRow>(
     `
     SELECT id, firebase_uid, email::TEXT, full_name, professional_register, phone,
@@ -89,12 +148,9 @@ export async function findUserById(userId: string): Promise<DbUser | null> {
     LIMIT 1
     `,
     [userId],
+    client,
   );
   return res.rows[0] ? mapUserRow(res.rows[0]) : null;
-}
-
-export async function touchUserLastLogin(userId: string): Promise<void> {
-  await dbQuery(`UPDATE public.users SET last_login_at = NOW() WHERE id = $1`, [userId]);
 }
 
 export async function updateUserProfile(
@@ -109,7 +165,7 @@ export async function updateUserProfile(
   const params: unknown[] = [];
 
   if (input.fullName !== undefined) {
-    params.push(input.fullName);
+    params.push(input.fullName.trim());
     sets.push(`full_name = $${params.length}`);
   }
   if (input.professionalRegister !== undefined) {
@@ -139,7 +195,10 @@ export async function updateUserProfile(
   return res.rows[0] ? mapUserRow(res.rows[0]) : null;
 }
 
-export async function listActiveMembershipsByUserId(userId: string): Promise<UserMembership[]> {
+export async function listActiveMembershipsByUserId(
+  userId: string,
+  client?: PoolClient,
+): Promise<UserMembership[]> {
   const res = await dbQuery<{
     id: string;
     user_id: string;
@@ -171,6 +230,7 @@ export async function listActiveMembershipsByUserId(userId: string): Promise<Use
     ORDER BY c.name ASC, m.role ASC
     `,
     [userId],
+    client,
   );
 
   return res.rows.map((r) => ({
@@ -186,7 +246,10 @@ export async function listActiveMembershipsByUserId(userId: string): Promise<Use
   }));
 }
 
-export async function listUserAccessibleClubs(userId: string): Promise<ClubSummary[]> {
+export async function listUserAccessibleClubs(
+  userId: string,
+  client?: PoolClient,
+): Promise<ClubSummary[]> {
   const res = await dbQuery<{
     id: string;
     name: string;
@@ -209,6 +272,7 @@ export async function listUserAccessibleClubs(userId: string): Promise<ClubSumma
     ORDER BY c.name ASC
     `,
     [userId],
+    client,
   );
 
   return res.rows.map((r) => ({
@@ -221,6 +285,343 @@ export async function listUserAccessibleClubs(userId: string): Promise<ClubSumma
     logoStorageKey: r.logo_storage_key,
     isActive: r.is_active,
   }));
+}
+
+async function upsertAndLinkUserInTx(
+  client: PoolClient,
+  identity: VerifiedFirebaseIdentity,
+): Promise<DbUser> {
+  const normalizedEmail = identity.email.trim().toLowerCase();
+  const safeDisplayName = resolveSafeFullName(identity.fullName, normalizedEmail);
+
+  const byUidRes = await client.query<UserRow>(
+    `
+    SELECT id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+           is_active, last_login_at, created_at, updated_at
+    FROM public.users
+    WHERE firebase_uid = $1
+    FOR UPDATE
+    `,
+    [identity.firebaseUid],
+  );
+
+  if (byUidRes.rows[0]) {
+    const existing = mapUserRow(byUidRes.rows[0]);
+    if (!existing.isActive) {
+      throw new ForbiddenError(
+        'Usuário desativado no 5Play Sports Scout.',
+        'USER_INACTIVE',
+      );
+    }
+
+    const emailChanged = existing.email.toLowerCase() !== normalizedEmail;
+    const shouldUpgradeName =
+      Boolean(identity.fullName && identity.fullName.trim().length >= 2) &&
+      isPlaceholderFullName(existing.fullName, existing.email);
+
+    let nextEmail = existing.email;
+    if (emailChanged && identity.emailVerified) {
+      const emailOwner = await findUserByEmail(normalizedEmail, client);
+      if (emailOwner && emailOwner.id !== existing.id) {
+        throw new ConflictError(
+          'Este e-mail já está associado a outro cadastro no PostgreSQL.',
+          'EMAIL_ALREADY_IN_USE',
+        );
+      }
+      nextEmail = normalizedEmail;
+    }
+
+    const nextFullName = shouldUpgradeName ? safeDisplayName : existing.fullName;
+    const updatedRes = await client.query<UserRow>(
+      `
+      UPDATE public.users
+      SET email = $1,
+          full_name = $2,
+          last_login_at = NOW()
+      WHERE id = $3
+      RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+                is_active, last_login_at, created_at, updated_at
+      `,
+      [nextEmail, nextFullName, existing.id],
+    );
+    return mapUserRow(updatedRes.rows[0]);
+  }
+
+  const byEmailRes = await client.query<UserRow>(
+    `
+    SELECT id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+           is_active, last_login_at, created_at, updated_at
+    FROM public.users
+    WHERE email = $1
+    FOR UPDATE
+    `,
+    [normalizedEmail],
+  );
+
+  if (byEmailRes.rows[0]) {
+    const existingByEmail = mapUserRow(byEmailRes.rows[0]);
+    if (!existingByEmail.isActive) {
+      throw new ForbiddenError(
+        'Usuário desativado no 5Play Sports Scout.',
+        'USER_INACTIVE',
+      );
+    }
+    if (!identity.emailVerified) {
+      throw new ForbiddenError(
+        'Este e-mail já possui uma conta vinculada. Entre com Google ou confirme a propriedade do e-mail.',
+        'EMAIL_ACCOUNT_CONFLICT',
+      );
+    }
+
+    const shouldUpgradeName =
+      Boolean(identity.fullName && identity.fullName.trim().length >= 2) &&
+      isPlaceholderFullName(existingByEmail.fullName, existingByEmail.email);
+
+    const relinkedRes = await client.query<UserRow>(
+      `
+      UPDATE public.users
+      SET firebase_uid = $1,
+          full_name = $2,
+          last_login_at = NOW()
+      WHERE id = $3
+      RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+                is_active, last_login_at, created_at, updated_at
+      `,
+      [
+        identity.firebaseUid,
+        shouldUpgradeName ? safeDisplayName : existingByEmail.fullName,
+        existingByEmail.id,
+      ],
+    );
+    return mapUserRow(relinkedRes.rows[0]);
+  }
+
+  try {
+    await client.query('SAVEPOINT insert_firebase_user');
+    const insertedRes = await client.query<UserRow>(
+      `
+      INSERT INTO public.users (firebase_uid, email, full_name, is_active, last_login_at)
+      VALUES ($1, $2, $3, TRUE, NOW())
+      RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+                is_active, last_login_at, created_at, updated_at
+      `,
+      [identity.firebaseUid, normalizedEmail, safeDisplayName],
+    );
+    await client.query('RELEASE SAVEPOINT insert_firebase_user');
+    return mapUserRow(insertedRes.rows[0]);
+  } catch (err) {
+    await client.query('ROLLBACK TO SAVEPOINT insert_firebase_user').catch(() => undefined);
+    if (getPgErrorCode(err) !== '23505') {
+      throw err;
+    }
+
+    // Concurrent insert race recovery within transaction
+    const racedByUid = await findUserByFirebaseUid(identity.firebaseUid, client);
+    if (racedByUid) {
+      if (!racedByUid.isActive) {
+        throw new ForbiddenError('Usuário desativado no 5Play Sports Scout.', 'USER_INACTIVE');
+      }
+      return racedByUid;
+    }
+
+    const racedByEmail = await findUserByEmail(normalizedEmail, client);
+    if (racedByEmail) {
+      if (!racedByEmail.isActive) {
+        throw new ForbiddenError('Usuário desativado no 5Play Sports Scout.', 'USER_INACTIVE');
+      }
+      if (!identity.emailVerified) {
+        throw new ForbiddenError(
+          'Este e-mail já possui uma conta vinculada. Entre com Google ou confirme a propriedade do e-mail.',
+          'EMAIL_ACCOUNT_CONFLICT',
+        );
+      }
+      const linkedRes = await client.query<UserRow>(
+        `
+        UPDATE public.users
+        SET firebase_uid = $1,
+            last_login_at = NOW()
+        WHERE id = $2
+        RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
+                  is_active, last_login_at, created_at, updated_at
+        `,
+        [identity.firebaseUid, racedByEmail.id],
+      );
+      return mapUserRow(linkedRes.rows[0]);
+    }
+
+    throw err;
+  }
+}
+
+async function claimPendingInvitationsInTx(
+  client: PoolClient,
+  input: { userId: string; email: string; emailVerified: boolean },
+): Promise<{ claimedCount: number; awaitingVerificationCount: number }> {
+  const pendingRes = await client.query<{
+    id: string;
+    club_id: string;
+    category_id: string | null;
+    role: RbacRole;
+    invited_by_user_id: string | null;
+  }>(
+    `
+    SELECT id, club_id, category_id, role, invited_by_user_id
+    FROM public.club_email_invitations
+    WHERE email = $1
+      AND status = 'pendente'
+      AND expires_at > NOW()
+    FOR UPDATE
+    `,
+    [input.email.trim().toLowerCase()],
+  );
+
+  if (pendingRes.rows.length === 0) {
+    return { claimedCount: 0, awaitingVerificationCount: 0 };
+  }
+
+  if (!input.emailVerified) {
+    return { claimedCount: 0, awaitingVerificationCount: pendingRes.rows.length };
+  }
+
+  for (const inv of pendingRes.rows) {
+    await client.query(
+      `
+      INSERT INTO public.user_club_memberships (
+        user_id, club_id, category_id, role, is_active, granted_by_user_id
+      )
+      VALUES ($1, $2, $3, $4::public.rbac_role, TRUE, $5)
+      ON CONFLICT (
+        user_id,
+        club_id,
+        COALESCE(category_id, '00000000-0000-0000-0000-000000000000'::UUID),
+        role
+      )
+      WHERE is_active = TRUE
+      DO UPDATE SET updated_at = NOW()
+      `,
+      [input.userId, inv.club_id, inv.category_id, inv.role, inv.invited_by_user_id],
+    );
+
+    await client.query(
+      `
+      UPDATE public.club_email_invitations
+      SET status = 'aceito',
+          accepted_by_user_id = $2,
+          accepted_at = NOW()
+      WHERE id = $1
+      `,
+      [inv.id, input.userId],
+    );
+  }
+
+  return { claimedCount: pendingRes.rows.length, awaitingVerificationCount: 0 };
+}
+
+async function grantBootstrapAdminMembershipsInTx(
+  client: PoolClient,
+  input: { userId: string; email: string; emailVerified: boolean },
+): Promise<void> {
+  const bootstrapEmails = getBootstrapAdminEmails();
+  const normalized = input.email.trim().toLowerCase();
+  if (!bootstrapEmails.has(normalized)) {
+    return;
+  }
+  if (!input.emailVerified && process.env.NODE_ENV === 'production') {
+    return;
+  }
+
+  const existingCount = await client.query<{ total: number }>(
+    `
+    SELECT COUNT(*)::int AS total
+    FROM public.user_club_memberships
+    WHERE user_id = $1 AND is_active = TRUE AND revoked_at IS NULL
+    `,
+    [input.userId],
+  );
+  if ((existingCount.rows[0]?.total ?? 0) > 0) {
+    return;
+  }
+
+  const clubs = await client.query<{ id: string }>(
+    `SELECT id FROM public.clubs WHERE is_active = TRUE ORDER BY created_at ASC`,
+  );
+
+  if (clubs.rows.length === 0) {
+    await client.query(
+      `
+      INSERT INTO public.clubs (name, short_code, country)
+      VALUES ('5Play Sports FC', '5PLAY', 'Brasil')
+      ON CONFLICT (short_code) DO NOTHING
+      `,
+    );
+    const seededClubs = await client.query<{ id: string }>(
+      `SELECT id FROM public.clubs WHERE is_active = TRUE ORDER BY created_at ASC`,
+    );
+    clubs.rows.push(...seededClubs.rows);
+  }
+
+  for (const club of clubs.rows) {
+    await client.query(
+      `
+      INSERT INTO public.user_club_memberships (user_id, club_id, category_id, role, is_active)
+      VALUES ($1, $2, NULL, 'diretor', TRUE)
+      ON CONFLICT (
+        user_id,
+        club_id,
+        COALESCE(category_id, '00000000-0000-0000-0000-000000000000'::UUID),
+        role
+      )
+      WHERE is_active = TRUE
+      DO NOTHING
+      `,
+      [input.userId, club.id],
+    );
+  }
+}
+
+export async function syncFirebaseSessionUser(
+  identity: VerifiedFirebaseIdentity,
+): Promise<SyncedFirebaseSessionResult> {
+  return withTransaction(async (client) => {
+    const dbUser = await upsertAndLinkUserInTx(client, identity);
+
+    const inviteOutcome = await claimPendingInvitationsInTx(client, {
+      userId: dbUser.id,
+      email: dbUser.email,
+      emailVerified: identity.emailVerified,
+    });
+
+    await grantBootstrapAdminMembershipsInTx(client, {
+      userId: dbUser.id,
+      email: dbUser.email,
+      emailVerified: identity.emailVerified,
+    });
+
+    const [memberships, clubs] = await Promise.all([
+      listActiveMembershipsByUserId(dbUser.id, client),
+      listUserAccessibleClubs(dbUser.id, client),
+    ]);
+
+    return {
+      user: {
+        id: dbUser.id,
+        firebaseUid: dbUser.firebaseUid,
+        email: dbUser.email,
+        fullName: dbUser.fullName,
+        professionalRegister: dbUser.professionalRegister,
+        phone: dbUser.phone,
+        isActive: dbUser.isActive,
+        memberships,
+      },
+      clubs,
+      session: {
+        emailVerified: identity.emailVerified,
+        signInProvider: identity.signInProvider,
+        newlyClaimedInvitations: inviteOutcome.claimedCount,
+        pendingInvitationsAwaitingVerification: inviteOutcome.awaitingVerificationCount,
+      },
+    };
+  });
 }
 
 export async function listClubCategories(clubId: string): Promise<CategorySummary[]> {
@@ -350,254 +751,6 @@ export async function revokeClubMembership(
   return (res.rowCount ?? 0) > 0;
 }
 
-export async function findUserByEmail(email: string): Promise<DbUser | null> {
-  const res = await dbQuery<UserRow>(
-    `
-    SELECT id, firebase_uid, email::TEXT, full_name, professional_register, phone,
-           is_active, last_login_at, created_at, updated_at
-    FROM public.users
-    WHERE email = $1
-    LIMIT 1
-    `,
-    [email.trim()],
-  );
-  return res.rows[0] ? mapUserRow(res.rows[0]) : null;
-}
-
-export async function upsertAndLinkFirebaseUser(input: {
-  firebaseUid: string;
-  email: string;
-  fullName?: string | null;
-  emailVerified: boolean;
-}): Promise<DbUser> {
-  const normalizedEmail = input.email.trim().toLowerCase();
-  const displayName =
-    input.fullName && input.fullName.trim().length >= 2
-      ? input.fullName.trim()
-      : normalizedEmail.split('@')[0] || 'Usuário 5Play';
-
-  const existingByUid = await findUserByFirebaseUid(input.firebaseUid);
-  if (existingByUid) {
-    if (
-      input.fullName &&
-      input.fullName.trim().length >= 2 &&
-      existingByUid.fullName === normalizedEmail.split('@')[0]
-    ) {
-      const refreshed = await dbQuery<UserRow>(
-        `
-        UPDATE public.users
-        SET full_name = $1
-        WHERE id = $2
-        RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
-                  is_active, last_login_at, created_at, updated_at
-        `,
-        [displayName, existingByUid.id],
-      );
-      if (refreshed.rows[0]) {
-        return mapUserRow(refreshed.rows[0]);
-      }
-    }
-    return existingByUid;
-  }
-
-  const existingByEmail = await findUserByEmail(normalizedEmail);
-  if (existingByEmail) {
-    if (!input.emailVerified) {
-      throw new ForbiddenError(
-        'Este e-mail já possui uma conta vinculada. Entre com Google ou confirme a propriedade do e-mail.',
-        'EMAIL_ACCOUNT_CONFLICT',
-      );
-    }
-
-    const updated = await dbQuery<UserRow>(
-      `
-      UPDATE public.users
-      SET firebase_uid = $1,
-          full_name = CASE WHEN length(btrim(full_name)) < 2 THEN $2 ELSE full_name END
-      WHERE id = $3
-      RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
-                is_active, last_login_at, created_at, updated_at
-      `,
-      [input.firebaseUid, displayName, existingByEmail.id],
-    );
-    return mapUserRow(updated.rows[0]);
-  }
-
-  try {
-    const inserted = await dbQuery<UserRow>(
-      `
-      INSERT INTO public.users (firebase_uid, email, full_name, is_active)
-      VALUES ($1, $2, $3, TRUE)
-      ON CONFLICT (firebase_uid) DO UPDATE
-        SET last_login_at = NOW()
-      RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
-                is_active, last_login_at, created_at, updated_at
-      `,
-      [input.firebaseUid, normalizedEmail, displayName],
-    );
-    return mapUserRow(inserted.rows[0]);
-  } catch (err) {
-    const pgCode =
-      typeof err === 'object' && err !== null && 'code' in err
-        ? String((err as { code?: string }).code)
-        : '';
-    if (pgCode === '23505') {
-      const racedByUid = await findUserByFirebaseUid(input.firebaseUid);
-      if (racedByUid) return racedByUid;
-      const racedByEmail = await findUserByEmail(normalizedEmail);
-      if (racedByEmail && input.emailVerified) {
-        const linked = await dbQuery<UserRow>(
-          `
-          UPDATE public.users
-          SET firebase_uid = $1
-          WHERE id = $2
-          RETURNING id, firebase_uid, email::TEXT, full_name, professional_register, phone,
-                    is_active, last_login_at, created_at, updated_at
-          `,
-          [input.firebaseUid, racedByEmail.id],
-        );
-        if (linked.rows[0]) {
-          return mapUserRow(linked.rows[0]);
-        }
-      }
-    }
-    throw err;
-  }
-}
-
-export async function claimPendingInvitationsForUser(input: {
-  userId: string;
-  email: string;
-  emailVerified: boolean;
-}): Promise<number> {
-  if (!input.emailVerified) {
-    return 0;
-  }
-
-  return withTransaction(async (client) => {
-    const pendingRes = await client.query<{
-      id: string;
-      club_id: string;
-      category_id: string | null;
-      role: RbacRole;
-      invited_by_user_id: string | null;
-    }>(
-      `
-      SELECT id, club_id, category_id, role, invited_by_user_id
-      FROM public.club_email_invitations
-      WHERE email = $1
-        AND status = 'pendente'
-        AND expires_at > NOW()
-      FOR UPDATE
-      `,
-      [input.email.trim()],
-    );
-
-    if (pendingRes.rows.length === 0) {
-      return 0;
-    }
-
-    for (const inv of pendingRes.rows) {
-      await client.query(
-        `
-        INSERT INTO public.user_club_memberships (
-          user_id, club_id, category_id, role, is_active, granted_by_user_id
-        )
-        VALUES ($1, $2, $3, $4::public.rbac_role, TRUE, $5)
-        ON CONFLICT (
-          user_id,
-          club_id,
-          COALESCE(category_id, '00000000-0000-0000-0000-000000000000'::UUID),
-          role
-        )
-        WHERE is_active = TRUE
-        DO UPDATE SET updated_at = NOW()
-        `,
-        [input.userId, inv.club_id, inv.category_id, inv.role, inv.invited_by_user_id],
-      );
-
-      await client.query(
-        `
-        UPDATE public.club_email_invitations
-        SET status = 'aceito',
-            accepted_by_user_id = $2,
-            accepted_at = NOW()
-        WHERE id = $1
-        `,
-        [inv.id, input.userId],
-      );
-    }
-
-    return pendingRes.rows.length;
-  });
-}
-
-export async function grantBootstrapAdminMembershipsIfEligible(input: {
-  userId: string;
-  email: string;
-  emailVerified: boolean;
-}): Promise<void> {
-  const bootstrapEmails = getBootstrapAdminEmails();
-  const normalized = input.email.trim().toLowerCase();
-  if (!bootstrapEmails.has(normalized)) {
-    return;
-  }
-  // Bootstrap allowlist requires verified email OR explicit match in dev/test env
-  if (!input.emailVerified && process.env.NODE_ENV === 'production') {
-    return;
-  }
-
-  await withTransaction(async (client) => {
-    const existingCount = await client.query<{ total: number }>(
-      `
-      SELECT COUNT(*)::int AS total
-      FROM public.user_club_memberships
-      WHERE user_id = $1 AND is_active = TRUE AND revoked_at IS NULL
-      `,
-      [input.userId],
-    );
-    if ((existingCount.rows[0]?.total ?? 0) > 0) {
-      return;
-    }
-
-    const clubs = await client.query<{ id: string }>(
-      `SELECT id FROM public.clubs WHERE is_active = TRUE ORDER BY created_at ASC`,
-    );
-
-    if (clubs.rows.length === 0) {
-      await client.query(
-        `
-        INSERT INTO public.clubs (name, short_code, country)
-        VALUES ('5Play Sports FC', '5PLAY', 'Brasil')
-        ON CONFLICT (short_code) DO NOTHING
-        `,
-      );
-      const seededClubs = await client.query<{ id: string }>(
-        `SELECT id FROM public.clubs WHERE is_active = TRUE ORDER BY created_at ASC`,
-      );
-      clubs.rows.push(...seededClubs.rows);
-    }
-
-    for (const club of clubs.rows) {
-      await client.query(
-        `
-        INSERT INTO public.user_club_memberships (user_id, club_id, category_id, role, is_active)
-        VALUES ($1, $2, NULL, 'diretor', TRUE)
-        ON CONFLICT (
-          user_id,
-          club_id,
-          COALESCE(category_id, '00000000-0000-0000-0000-000000000000'::UUID),
-          role
-        )
-        WHERE is_active = TRUE
-        DO NOTHING
-        `,
-        [input.userId, club.id],
-      );
-    }
-  });
-}
-
 export async function createClubWithDirector(input: {
   name: string;
   shortCode: string;
@@ -606,47 +759,57 @@ export async function createClubWithDirector(input: {
   stateUf: string | null;
   directorUserId: string;
 }): Promise<ClubSummary> {
-  return withTransaction(async (client) => {
-    const clubRes = await client.query<{
-      id: string;
-      name: string;
-      short_code: string;
-      country: string;
-      city: string | null;
-      state_uf: string | null;
-      logo_storage_key: string | null;
-      is_active: boolean;
-    }>(
-      `
-      INSERT INTO public.clubs (name, short_code, country, city, state_uf)
-      VALUES ($1, UPPER($2), $3, $4, $5)
-      RETURNING id, name, short_code, country, city, state_uf, logo_storage_key, is_active
-      `,
-      [input.name, input.shortCode, input.country, input.city, input.stateUf],
-    );
-    const club = clubRes.rows[0];
+  try {
+    return await withTransaction(async (client) => {
+      const clubRes = await client.query<{
+        id: string;
+        name: string;
+        short_code: string;
+        country: string;
+        city: string | null;
+        state_uf: string | null;
+        logo_storage_key: string | null;
+        is_active: boolean;
+      }>(
+        `
+        INSERT INTO public.clubs (name, short_code, country, city, state_uf)
+        VALUES ($1, UPPER($2), $3, $4, $5)
+        RETURNING id, name, short_code, country, city, state_uf, logo_storage_key, is_active
+        `,
+        [input.name, input.shortCode, input.country, input.city, input.stateUf],
+      );
+      const club = clubRes.rows[0];
 
-    await client.query(
-      `
-      INSERT INTO public.user_club_memberships (
-        user_id, club_id, category_id, role, is_active, granted_by_user_id
-      )
-      VALUES ($1, $2, NULL, 'diretor', TRUE, $1)
-      `,
-      [input.directorUserId, club.id],
-    );
+      await client.query(
+        `
+        INSERT INTO public.user_club_memberships (
+          user_id, club_id, category_id, role, is_active, granted_by_user_id
+        )
+        VALUES ($1, $2, NULL, 'diretor', TRUE, $1)
+        `,
+        [input.directorUserId, club.id],
+      );
 
-    return {
-      id: club.id,
-      name: club.name,
-      shortCode: club.short_code,
-      country: club.country,
-      city: club.city,
-      stateUf: club.state_uf,
-      logoStorageKey: club.logo_storage_key,
-      isActive: club.is_active,
-    };
-  });
+      return {
+        id: club.id,
+        name: club.name,
+        shortCode: club.short_code,
+        country: club.country,
+        city: club.city,
+        stateUf: club.state_uf,
+        logoStorageKey: club.logo_storage_key,
+        isActive: club.is_active,
+      };
+    });
+  } catch (err) {
+    if (getPgErrorCode(err) === '23505') {
+      throw new ConflictError(
+        `Já existe um clube cadastrado com a sigla '${input.shortCode.trim().toUpperCase()}'.`,
+        'CLUB_CODE_EXISTS',
+      );
+    }
+    throw err;
+  }
 }
 
 export interface ClubInvitationRecord {
@@ -727,7 +890,13 @@ export async function createClubInvitation(input: {
       updated_at = NOW()
     RETURNING id
     `,
-    [input.clubId, input.email.trim(), input.categoryId, input.role, input.invitedByUserId],
+    [
+      input.clubId,
+      input.email.trim().toLowerCase(),
+      input.categoryId,
+      input.role,
+      input.invitedByUserId,
+    ],
   );
   return { id: res.rows[0].id };
 }

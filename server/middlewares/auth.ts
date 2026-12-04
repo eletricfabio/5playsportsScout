@@ -1,8 +1,4 @@
 import type { NextFunction, Request, Response } from 'express';
-import { cert, getApps, initializeApp, type App } from 'firebase-admin/app';
-import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
-import { isTokenRevokedInCache } from '../cache/redis.ts';
-import { env } from '../config/env.ts';
 import {
   findAthleteById,
   hasActiveLgpdConsentForScope,
@@ -10,93 +6,19 @@ import {
 } from '../repositories/athletesRepository.ts';
 import { insertAuditLog } from '../repositories/auditRepository.ts';
 import {
-  claimPendingInvitationsForUser,
-  grantBootstrapAdminMembershipsIfEligible,
+  findUserByFirebaseUid,
+  isPlaceholderFullName,
   listActiveMembershipsByUserId,
-  touchUserLastLogin,
-  upsertAndLinkFirebaseUser,
+  syncFirebaseSessionUser,
 } from '../repositories/usersRepository.ts';
+import { verifyFirebaseBearerToken } from '../services/firebaseAuthService.ts';
 import type { AuditAction, LgpdScope, RbacRole } from '../types/domain.ts';
 import {
   ForbiddenError,
   LgpdConsentRequiredError,
   NotFoundError,
-  ServiceUnavailableError,
   UnauthorizedError,
 } from '../utils/errors.ts';
-
-let firebaseApp: App | null = null;
-let firebaseHasCert = false;
-
-function stripQuotes(v: string): string {
-  const trimmed = v.trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    return trimmed.slice(1, -1).trim();
-  }
-  return trimmed;
-}
-
-function getFirebaseAdminApp(): { app: App; hasCert: boolean } {
-  if (firebaseApp) {
-    return { app: firebaseApp, hasCert: firebaseHasCert };
-  }
-
-  const rawAuthDomain = stripQuotes(env.VITE_FIREBASE_AUTH_DOMAIN);
-  const inferredProjectId = rawAuthDomain.endsWith('.firebaseapp.com')
-    ? rawAuthDomain.slice(0, -'.firebaseapp.com'.length)
-    : '';
-  const projectId = stripQuotes(
-    env.FIREBASE_PROJECT_ID ||
-      env.VITE_FIREBASE_PROJECT_ID ||
-      env.ID_DO_PROJETO_VITE_FIREBASE ||
-      inferredProjectId,
-  );
-  const clientEmail = stripQuotes(env.FIREBASE_CLIENT_EMAIL);
-  const rawPrivateKey = stripQuotes(env.FIREBASE_PRIVATE_KEY);
-
-  const hasValidCert = Boolean(
-    projectId &&
-      clientEmail &&
-      rawPrivateKey &&
-      !projectId.includes('my-firebase') &&
-      !rawPrivateKey.includes('REPLACE_WITH'),
-  );
-
-  const existing = getApps();
-  if (existing.length > 0) {
-    firebaseApp = existing[0];
-    firebaseHasCert = hasValidCert;
-    return { app: firebaseApp, hasCert: firebaseHasCert };
-  }
-
-  if (!projectId || projectId.includes('my-firebase')) {
-    throw new ServiceUnavailableError(
-      'Firebase Admin SDK não configurado. Defina FIREBASE_PROJECT_ID (ou VITE_FIREBASE_PROJECT_ID) no ambiente.',
-      'FIREBASE_AUTH_NOT_CONFIGURED',
-    );
-  }
-
-  if (hasValidCert) {
-    const privateKey = rawPrivateKey.replace(/\\n/g, '\n');
-    firebaseApp = initializeApp({
-      credential: cert({
-        projectId,
-        clientEmail,
-        privateKey,
-      }),
-    });
-    firebaseHasCert = true;
-  } else {
-    // Public JWKS verification mode (validates RS256 signature, aud, iss and exp via Google public certs)
-    firebaseApp = initializeApp({ projectId });
-    firebaseHasCert = false;
-  }
-
-  return { app: firebaseApp, hasCert: firebaseHasCert };
-}
 
 function extractBearerToken(req: Request): string {
   const authHeader = req.header('authorization');
@@ -125,34 +47,21 @@ export async function authenticateFirebaseUser(
 ): Promise<void> {
   try {
     const idToken = extractBearerToken(req);
-    const { app, hasCert } = getFirebaseAdminApp();
-    const shouldCheckRevoked = hasCert ? env.FIREBASE_CHECK_REVOKED_TOKENS : false;
+    const identity = await verifyFirebaseBearerToken(idToken);
+    req.firebaseIdentity = identity;
 
-    let decoded: DecodedIdToken;
-    try {
-      decoded = await getAuth(app).verifyIdToken(idToken, shouldCheckRevoked);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Token Firebase inválido.';
-      if (message.includes('revoked')) {
-        throw new UnauthorizedError('Sessão Firebase revogada. Faça login novamente.', 'TOKEN_REVOKED');
-      }
-      throw new UnauthorizedError('Token Firebase ID inválido ou expirado.', 'INVALID_ID_TOKEN');
+    const dbUser = await findUserByFirebaseUid(identity.firebaseUid);
+    const needsFullSync =
+      !dbUser ||
+      (identity.emailVerified && dbUser.email.toLowerCase() !== identity.email) ||
+      (Boolean(identity.fullName) && isPlaceholderFullName(dbUser.fullName, dbUser.email));
+
+    if (needsFullSync) {
+      const synced = await syncFirebaseSessionUser(identity);
+      req.authUser = synced.user;
+      next();
+      return;
     }
-
-    if (await isTokenRevokedInCache(decoded.uid, decoded.iat)) {
-      throw new UnauthorizedError('Sessão encerrada ou revogada.', 'TOKEN_REVOKED');
-    }
-
-    const email = (decoded.email ?? `${decoded.uid}@firebase.local`).trim().toLowerCase();
-    const emailVerified = Boolean(decoded.email_verified);
-    const fullName = typeof decoded.name === 'string' ? decoded.name : null;
-
-    const dbUser = await upsertAndLinkFirebaseUser({
-      firebaseUid: decoded.uid,
-      email,
-      fullName,
-      emailVerified,
-    });
 
     if (!dbUser.isActive) {
       throw new ForbiddenError(
@@ -161,21 +70,7 @@ export async function authenticateFirebaseUser(
       );
     }
 
-    if (decoded.email) {
-      await claimPendingInvitationsForUser({
-        userId: dbUser.id,
-        email: dbUser.email,
-        emailVerified,
-      });
-      await grantBootstrapAdminMembershipsIfEligible({
-        userId: dbUser.id,
-        email: dbUser.email,
-        emailVerified,
-      });
-    }
-
     const memberships = await listActiveMembershipsByUserId(dbUser.id);
-
     req.authUser = {
       id: dbUser.id,
       firebaseUid: dbUser.firebaseUid,
@@ -186,9 +81,6 @@ export async function authenticateFirebaseUser(
       isActive: dbUser.isActive,
       memberships,
     };
-
-    // Non-blocking last login update
-    touchUserLastLogin(dbUser.id).catch(() => undefined);
 
     next();
   } catch (err) {

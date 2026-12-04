@@ -1,5 +1,6 @@
 import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
 import { env } from '../config/env.ts';
+import { ServiceUnavailableError } from '../utils/errors.ts';
 
 let poolInstance: Pool | null = null;
 
@@ -37,15 +38,25 @@ export function getPgPool(): Pool {
         : rawUrl;
 
     const useConnectionString = Boolean(cleanUrl && !cleanUrl.includes('CHANGE_ME'));
-    const poolMin = process.env.VERCEL ? 0 : env.DB_POOL_MIN;
+    if (process.env.VERCEL && !useConnectionString && env.POSTGRES_HOST === 'localhost') {
+      throw new ServiceUnavailableError(
+        'Variável DATABASE_URL não configurada nas Environment Variables da Vercel.',
+        'DATABASE_NOT_CONFIGURED',
+      );
+    }
+
+    const isVercel = Boolean(process.env.VERCEL);
+    const poolMin = isVercel ? 0 : env.DB_POOL_MIN;
+    const poolMax = isVercel ? Math.min(env.DB_POOL_MAX, 5) : env.DB_POOL_MAX;
+    const idleTimeoutMillis = isVercel ? 10_000 : 30_000;
 
     poolInstance = new Pool(
       useConnectionString
         ? {
             connectionString: cleanUrl,
             min: poolMin,
-            max: env.DB_POOL_MAX,
-            idleTimeoutMillis: 30_000,
+            max: poolMax,
+            idleTimeoutMillis,
             connectionTimeoutMillis: 10_000,
             ssl: buildSslConfig(cleanUrl),
           }
@@ -56,8 +67,8 @@ export function getPgPool(): Pool {
             user: env.POSTGRES_USER,
             password: env.POSTGRES_PASSWORD,
             min: poolMin,
-            max: env.DB_POOL_MAX,
-            idleTimeoutMillis: 30_000,
+            max: poolMax,
+            idleTimeoutMillis,
             connectionTimeoutMillis: 10_000,
             ssl: buildSslConfig(),
           },

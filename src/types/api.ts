@@ -152,6 +152,19 @@ export interface AuthenticatedUser {
   memberships: UserMembership[];
 }
 
+export interface AuthSessionMeta {
+  emailVerified: boolean;
+  signInProvider: string | null;
+  newlyClaimedInvitations: number;
+  pendingInvitationsAwaitingVerification: number;
+}
+
+export interface AuthSessionPayload {
+  user: AuthenticatedUser;
+  clubs: ClubSummary[];
+  session: AuthSessionMeta;
+}
+
 export interface ClubSummary {
   id: string;
   name: string;

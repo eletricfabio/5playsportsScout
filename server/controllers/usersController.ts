@@ -1,19 +1,67 @@
 import type { NextFunction, Request, Response } from 'express';
+import { markUserTokensRevokedInCache } from '../cache/redis.ts';
 import { recordAuditTrail } from '../middlewares/auth.ts';
 import {
   createClubInvitation,
   createClubWithDirector,
   grantClubMembership,
+  listActiveMembershipsByUserId,
   listClubCategories,
   listClubInvitations,
   listClubMemberships,
   listUserAccessibleClubs,
   revokeClubInvitation,
   revokeClubMembership,
+  syncFirebaseSessionUser,
   updateUserProfile,
 } from '../repositories/usersRepository.ts';
 import type { RbacRole } from '../types/domain.ts';
 import { NotFoundError, UnauthorizedError } from '../utils/errors.ts';
+
+export async function syncSessionHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.firebaseIdentity) {
+      throw new UnauthorizedError();
+    }
+    const synced = await syncFirebaseSessionUser(req.firebaseIdentity);
+    req.authUser = synced.user;
+
+    await recordAuditTrail(req, {
+      action: 'LOGIN',
+      resourceTable: 'users',
+      resourceId: synced.user.id,
+      changesJson: {
+        provider: synced.session.signInProvider,
+        emailVerified: synced.session.emailVerified,
+        newlyClaimedInvitations: synced.session.newlyClaimedInvitations,
+      },
+    });
+
+    res.status(200).json({ data: synced });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function logoutSessionHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.firebaseIdentity) {
+      throw new UnauthorizedError();
+    }
+    await markUserTokensRevokedInCache(req.firebaseIdentity.firebaseUid);
+    res.status(200).json({ data: { loggedOut: true } });
+  } catch (err) {
+    next(err);
+  }
+}
 
 export async function getMeHandler(
   req: Request,
@@ -21,10 +69,12 @@ export async function getMeHandler(
   next: NextFunction,
 ): Promise<void> {
   try {
-    if (!req.authUser) {
+    if (!req.firebaseIdentity) {
       throw new UnauthorizedError();
     }
-    res.status(200).json({ data: req.authUser });
+    const synced = await syncFirebaseSessionUser(req.firebaseIdentity);
+    req.authUser = synced.user;
+    res.status(200).json({ data: synced.user });
   } catch (err) {
     next(err);
   }
@@ -40,13 +90,28 @@ export async function patchMeHandler(
       throw new UnauthorizedError();
     }
     const updated = await updateUserProfile(req.authUser.id, req.body);
+    if (!updated) {
+      throw new NotFoundError('Usuário não encontrado.');
+    }
+    const memberships = await listActiveMembershipsByUserId(updated.id);
     await recordAuditTrail(req, {
       action: 'UPDATE',
       resourceTable: 'users',
-      resourceId: req.authUser.id,
+      resourceId: updated.id,
       changesJson: { updatedFields: Object.keys(req.body) },
     });
-    res.status(200).json({ data: updated });
+    res.status(200).json({
+      data: {
+        id: updated.id,
+        firebaseUid: updated.firebaseUid,
+        email: updated.email,
+        fullName: updated.fullName,
+        professionalRegister: updated.professionalRegister,
+        phone: updated.phone,
+        isActive: updated.isActive,
+        memberships,
+      },
+    });
   } catch (err) {
     next(err);
   }

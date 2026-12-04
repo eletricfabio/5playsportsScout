@@ -184,6 +184,22 @@ export interface AuthenticatedUser {
   memberships: UserMembership[];
 }
 
+export interface VerifiedFirebaseIdentity {
+  firebaseUid: string;
+  email: string;
+  emailVerified: boolean;
+  fullName: string | null;
+  signInProvider: string | null;
+  issuedAtSeconds: number;
+}
+
+export interface AuthSessionMeta {
+  emailVerified: boolean;
+  signInProvider: string | null;
+  newlyClaimedInvitations: number;
+  pendingInvitationsAwaitingVerification: number;
+}
+
 export interface ActiveClubContext {
   clubId: string;
   categoryId: string | null;
@@ -202,6 +218,7 @@ declare global {
   namespace Express {
     interface Request {
       ctx?: RequestContextInfo;
+      firebaseIdentity?: VerifiedFirebaseIdentity;
       authUser?: AuthenticatedUser;
       clubContext?: ActiveClubContext;
     }

@@ -63,9 +63,11 @@ import {
   listClubInvitationsHandler,
   listMembershipsHandler,
   listMyClubsHandler,
+  logoutSessionHandler,
   patchMeHandler,
   revokeClubInvitationHandler,
   revokeMembershipHandler,
+  syncSessionHandler,
 } from '../controllers/usersController.ts';
 import {
   authenticateFirebaseUser,
@@ -152,7 +154,9 @@ apiRouter.get('/status', statusCheckHandler);
 apiRouter.use(authenticateFirebaseUser);
 apiRouter.use(redisRateLimiter());
 
-// --- Authenticated User Profile & Clubs ---
+// --- Authenticated User Session, Profile & Clubs ---
+apiRouter.post('/auth/session', syncSessionHandler);
+apiRouter.post('/auth/logout', logoutSessionHandler);
 apiRouter.get('/me', getMeHandler);
 apiRouter.patch('/me', validateRequest({ body: updateProfileSchema }), patchMeHandler);
 apiRouter.get('/clubs', listMyClubsHandler);
