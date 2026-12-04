@@ -355,9 +355,19 @@ export function HubScoutView({
       ? metrics.goalContributions / metrics.realMatchesPlayed
       : null;
 
-  const maxTeamGa = Math.max(1, ...(metrics?.byTeam.map((t) => t.goalContributions) ?? [1]));
-  const maxMonthGa = Math.max(1, ...(metrics?.byMonth.map((m) => m.goalContributions) ?? [1]));
-  const maxMonthAvg = Math.max(1, ...(metrics?.byMonth.map((m) => m.avgPerMatch) ?? [1]));
+  const maxTeamGa = Math.max(
+    1,
+    ...(metrics?.byTeam?.map((t) => t.goalContributions) ?? [1]),
+  );
+  const maxMonthGa = Math.max(
+    1,
+    ...(metrics?.byMonth?.map((m) => m.goalContributions) ?? [1]),
+  );
+  const maxMonthAvg = Math.max(
+    1,
+    ...(metrics?.byMonth?.map((m) => m.avgPerMatch) ?? [1]),
+  );
+  const matchesMeta = matchesPage?.meta ?? matchesPage?.pagination ?? null;
 
   return (
     <div className="space-y-4">
@@ -1182,10 +1192,10 @@ export function HubScoutView({
                   Histórico de Partidas &amp; Lançamentos de Scout
                 </h3>
                 <p className="text-xs text-text-muted tabular-nums">
-                  {matchesPage?.meta.total ?? 0} registro(s) encontrados
+                  {matchesMeta?.total ?? matchesPage?.data?.length ?? 0} registro(s) encontrados
                 </p>
               </div>
-              {matchesPage && matchesPage.meta.totalPages > 1 && (
+              {matchesMeta && matchesMeta.totalPages > 1 && (
                 <div className="flex items-center gap-2 text-xs tabular-nums">
                   <button
                     type="button"
@@ -1196,11 +1206,11 @@ export function HubScoutView({
                     Anterior
                   </button>
                   <span>
-                    Página {matchesPage.meta.page} de {matchesPage.meta.totalPages}
+                    Página {matchesMeta.page} de {matchesMeta.totalPages}
                   </span>
                   <button
                     type="button"
-                    disabled={page >= matchesPage.meta.totalPages}
+                    disabled={page >= matchesMeta.totalPages}
                     onClick={() => setPage((p) => p + 1)}
                     className="rounded border border-border-strong px-2.5 py-1 font-bold disabled:opacity-40"
                   >
@@ -1210,7 +1220,7 @@ export function HubScoutView({
               )}
             </div>
 
-            {!matchesPage || matchesPage.data.length === 0 ? (
+            {!matchesPage || !Array.isArray(matchesPage.data) || matchesPage.data.length === 0 ? (
               <p className="py-6 text-center text-xs text-text-muted">
                 Nenhuma partida registrada para exibição nesta página.
               </p>

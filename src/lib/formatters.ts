@@ -22,14 +22,16 @@ import type {
 
 export function formatDatePtBr(isoDate: string | null | undefined): string {
   if (!isoDate) return 'Pendente';
-  const datePart = isoDate.slice(0, 10);
+  const raw = typeof isoDate === 'string' ? isoDate : String(isoDate);
+  const datePart = raw.slice(0, 10);
   const parts = datePart.split('-');
-  if (parts.length !== 3) return isoDate;
+  if (parts.length !== 3) return raw;
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
 export function formatMonthPtBr(monthKey: string): string {
-  const [year, month] = monthKey.split('-');
+  const raw = typeof monthKey === 'string' ? monthKey : String(monthKey ?? '');
+  const [year, month] = raw.split('-');
   const months = [
     'Jan',
     'Fev',
@@ -45,13 +47,15 @@ export function formatMonthPtBr(monthKey: string): string {
     'Dez',
   ];
   const idx = Number(month) - 1;
-  if (idx < 0 || idx > 11 || !year) return monthKey;
+  if (idx < 0 || idx > 11 || !year) return raw;
   return `${months[idx]}/${year.slice(2)}`;
 }
 
 export function formatDecimalPtBr(value: number | null | undefined, digits = 1): string {
-  if (value === null || value === undefined || Number.isNaN(value)) return '—';
-  return value.toLocaleString('pt-BR', {
+  if (value === null || value === undefined) return '—';
+  const num = typeof value === 'number' ? value : Number(value);
+  if (Number.isNaN(num)) return '—';
+  return num.toLocaleString('pt-BR', {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   });

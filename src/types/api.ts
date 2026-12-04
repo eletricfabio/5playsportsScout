@@ -117,7 +117,8 @@ export interface PaginationMeta {
 
 export interface PaginatedResponse<T> {
   data: T[];
-  meta: PaginationMeta;
+  meta?: PaginationMeta;
+  pagination?: PaginationMeta;
 }
 
 export interface HealthStatusResponse {

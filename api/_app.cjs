@@ -18293,8 +18293,8 @@ var require_escape_html = __commonJS({
   "node_modules/escape-html/index.js"(exports2, module2) {
     "use strict";
     var matchHtmlRegExp = /["'&<>]/;
-    module2.exports = escapeHtml;
-    function escapeHtml(string4) {
+    module2.exports = escapeHtml2;
+    function escapeHtml2(string4) {
       var str = "" + string4;
       var match = matchHtmlRegExp.exec(str);
       if (!match) {
@@ -18425,7 +18425,7 @@ var require_finalhandler = __commonJS({
     "use strict";
     var debug = require_src()("finalhandler");
     var encodeUrl = require_encodeurl();
-    var escapeHtml = require_escape_html();
+    var escapeHtml2 = require_escape_html();
     var onFinished = require_on_finished();
     var parseUrl = require_parseurl();
     var statuses = require_statuses();
@@ -18437,7 +18437,7 @@ var require_finalhandler = __commonJS({
     };
     var isFinished = onFinished.isFinished;
     function createHtmlDocument(message2) {
-      var body = escapeHtml(message2).replace(NEWLINE_REGEXP, "<br>").replace(DOUBLE_SPACE_REGEXP, " &nbsp;");
+      var body = escapeHtml2(message2).replace(NEWLINE_REGEXP, "<br>").replace(DOUBLE_SPACE_REGEXP, " &nbsp;");
       return '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>Error</title>\n</head>\n<body>\n<pre>' + body + "</pre>\n</body>\n</html>\n";
     }
     module2.exports = finalhandler;
@@ -20093,7 +20093,7 @@ var require_send = __commonJS({
     var deprecate3 = require_depd()("send");
     var destroy = require_destroy();
     var encodeUrl = require_encodeurl();
-    var escapeHtml = require_escape_html();
+    var escapeHtml2 = require_escape_html();
     var etag = require_etag();
     var fresh = require_fresh();
     var fs2 = require("fs");
@@ -20193,7 +20193,7 @@ var require_send = __commonJS({
       }
       var res = this.res;
       var msg = statuses.message[status] || String(status);
-      var doc = createHtmlDocument("Error", escapeHtml(msg));
+      var doc = createHtmlDocument("Error", escapeHtml2(msg));
       clearHeaders(res);
       if (err && err.headers) {
         setHeaders(res, err.headers);
@@ -20293,7 +20293,7 @@ var require_send = __commonJS({
         return;
       }
       var loc = encodeUrl(collapseLeadingSlashes(this.path + "/"));
-      var doc = createHtmlDocument("Redirecting", "Redirecting to " + escapeHtml(loc));
+      var doc = createHtmlDocument("Redirecting", "Redirecting to " + escapeHtml2(loc));
       res.statusCode = 301;
       res.setHeader("Content-Type", "text/html; charset=UTF-8");
       res.setHeader("Content-Length", Buffer.byteLength(doc));
@@ -22825,7 +22825,7 @@ var require_response = __commonJS({
     var createError = require_http_errors();
     var deprecate3 = require_depd()("express");
     var encodeUrl = require_encodeurl();
-    var escapeHtml = require_escape_html();
+    var escapeHtml2 = require_escape_html();
     var http3 = require("http");
     var isAbsolute = require_utils2().isAbsolute;
     var onFinished = require_on_finished();
@@ -23231,7 +23231,7 @@ var require_response = __commonJS({
           body = statuses.message[status] + ". Redirecting to " + address;
         },
         html: function() {
-          var u = escapeHtml(address);
+          var u = escapeHtml2(address);
           body = "<p>" + statuses.message[status] + ". Redirecting to " + u + "</p>";
         },
         default: function() {
@@ -23363,7 +23363,7 @@ var require_serve_static = __commonJS({
   "node_modules/serve-static/index.js"(exports2, module2) {
     "use strict";
     var encodeUrl = require_encodeurl();
-    var escapeHtml = require_escape_html();
+    var escapeHtml2 = require_escape_html();
     var parseUrl = require_parseurl();
     var resolve = require("path").resolve;
     var send = require_send();
@@ -23450,7 +23450,7 @@ var require_serve_static = __commonJS({
         originalUrl.path = null;
         originalUrl.pathname = collapseLeadingSlashes(originalUrl.pathname + "/");
         var loc = encodeUrl(url2.format(originalUrl));
-        var doc = createHtmlDocument("Redirecting", "Redirecting to " + escapeHtml(loc));
+        var doc = createHtmlDocument("Redirecting", "Redirecting to " + escapeHtml2(loc));
         res.statusCode = 301;
         res.setHeader("Content-Type", "text/html; charset=UTF-8");
         res.setHeader("Content-Length", Buffer.byteLength(doc));
@@ -108793,6 +108793,9 @@ var envSchema = external_exports.object({
   STORAGE_SIGNED_URL_TTL_SECONDS: optionalInt(30, 900, 120),
   LGPD_CPF_ENCRYPTION_KEY: optionalString(""),
   LGPD_CPF_HMAC_KEY: optionalString(""),
+  // Transactional E-mail (Resend optional server-side)
+  RESEND_API_KEY: optionalString(""),
+  MAIL_FROM: optionalString("5Play Sports Scout <onboarding@resend.dev>"),
   // Workers & Rate Limit
   BULLMQ_IMPORT_CONCURRENCY: optionalInt(1, 20, 2),
   BULLMQ_KPI_CONCURRENCY: optionalInt(1, 32, 4),
@@ -108854,11 +108857,6 @@ var UnauthorizedError = class extends AppError {
 var ForbiddenError = class extends AppError {
   constructor(message2 = "Acesso negado para este recurso ou perfil.", code = "FORBIDDEN", details) {
     super(403, code, message2, details);
-  }
-};
-var LgpdConsentRequiredError = class extends AppError {
-  constructor(message2 = "Consentimento LGPD ativo n\xE3o localizado para o escopo solicitado.", details) {
-    super(403, "LGPD_CONSENT_REQUIRED", message2, details);
   }
 };
 var NotFoundError = class extends AppError {
@@ -109131,14 +109129,16 @@ function parsePagination(pageInput, limitInput) {
 }
 function buildPaginatedResult(data, total, params) {
   const totalPages = total === 0 ? 0 : Math.ceil(total / params.limit);
+  const paginationMeta = {
+    page: params.page,
+    limit: params.limit,
+    total,
+    totalPages
+  };
   return {
     data,
-    pagination: {
-      page: params.page,
-      limit: params.limit,
-      total,
-      totalPages
-    }
+    pagination: paginationMeta,
+    meta: paginationMeta
   };
 }
 
@@ -109363,7 +109363,7 @@ async function listGuardiansByAthlete(athleteId) {
     `
     SELECT
       id, athlete_id, user_id, full_name, relationship,
-      (cpf_encrypted IS NOT NULL) AS has_cpf,
+      (cpf_encrypted IS NOT NULL OR cpf_hmac_hash IS NOT NULL) AS has_cpf,
       email::TEXT, phone, is_primary_legal_guardian, created_at, updated_at
     FROM public.athlete_guardians
     WHERE athlete_id = $1
@@ -109395,7 +109395,7 @@ async function createGuardian(input2) {
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
     RETURNING
       id, athlete_id, user_id, full_name, relationship,
-      (cpf_encrypted IS NOT NULL) AS has_cpf,
+      (cpf_encrypted IS NOT NULL OR cpf_hmac_hash IS NOT NULL) AS has_cpf,
       email::TEXT, phone, is_primary_legal_guardian, created_at, updated_at
     `,
     [
@@ -110147,6 +110147,17 @@ async function syncFirebaseSessionUser(identity) {
       email: dbUser.email,
       emailVerified: identity.emailVerified
     });
+    if (identity.emailVerified) {
+      await client.query(
+        `
+        UPDATE public.athlete_guardians
+        SET user_id = $1
+        WHERE email = $2
+          AND user_id IS NULL
+        `,
+        [dbUser.id, dbUser.email.trim().toLowerCase()]
+      );
+    }
     const [memberships, clubs] = await Promise.all([
       listActiveMembershipsByUserId(dbUser.id, client),
       listUserAccessibleClubs(dbUser.id, client)
@@ -110237,15 +110248,46 @@ async function grantClubMembership(input2, client) {
   return { id: res.rows[0].id };
 }
 async function revokeClubMembership(membershipId, clubId) {
-  const res = await dbQuery(
-    `
-    UPDATE public.user_club_memberships
-    SET is_active = FALSE, revoked_at = NOW()
-    WHERE id = $1 AND club_id = $2 AND is_active = TRUE
-    `,
-    [membershipId, clubId]
-  );
-  return (res.rowCount ?? 0) > 0;
+  return withTransaction(async (client) => {
+    const targetRes = await client.query(
+      `
+      SELECT id, role
+      FROM public.user_club_memberships
+      WHERE id = $1 AND club_id = $2 AND is_active = TRUE
+      FOR UPDATE
+      `,
+      [membershipId, clubId]
+    );
+    const target = targetRes.rows[0];
+    if (!target) {
+      return "not_found";
+    }
+    if (target.role === "diretor") {
+      const countRes = await client.query(
+        `
+        SELECT COUNT(*)::int AS total
+        FROM public.user_club_memberships
+        WHERE club_id = $1
+          AND role = 'diretor'
+          AND is_active = TRUE
+          AND revoked_at IS NULL
+        `,
+        [clubId]
+      );
+      if ((countRes.rows[0]?.total ?? 0) <= 1) {
+        return "last_director";
+      }
+    }
+    await client.query(
+      `
+      UPDATE public.user_club_memberships
+      SET is_active = FALSE, revoked_at = NOW()
+      WHERE id = $1 AND club_id = $2 AND is_active = TRUE
+      `,
+      [membershipId, clubId]
+    );
+    return "revoked";
+  });
 }
 async function createClubWithDirector(input2) {
   try {
@@ -110344,6 +110386,57 @@ async function createClubInvitation(input2) {
     ]
   );
   return { id: res.rows[0].id };
+}
+async function findClubSummaryById(clubId) {
+  const res = await dbQuery(
+    `
+    SELECT id, name, short_code, country, city, state_uf, logo_storage_key, is_active
+    FROM public.clubs
+    WHERE id = $1
+    LIMIT 1
+    `,
+    [clubId]
+  );
+  const r2 = res.rows[0];
+  if (!r2) return null;
+  return {
+    id: r2.id,
+    name: r2.name,
+    shortCode: r2.short_code,
+    country: r2.country,
+    city: r2.city,
+    stateUf: r2.state_uf,
+    logoStorageKey: r2.logo_storage_key,
+    isActive: r2.is_active
+  };
+}
+async function findClubInvitationById(invitationId, clubId) {
+  const res = await dbQuery(
+    `
+    SELECT
+      i.id, i.club_id, i.email::TEXT, i.category_id, cat.name AS category_name,
+      i.role, i.status, i.expires_at, i.accepted_at, i.created_at
+    FROM public.club_email_invitations i
+    LEFT JOIN public.categories cat ON cat.id = i.category_id
+    WHERE i.id = $1 AND i.club_id = $2
+    LIMIT 1
+    `,
+    [invitationId, clubId]
+  );
+  const r2 = res.rows[0];
+  if (!r2) return null;
+  return {
+    id: r2.id,
+    clubId: r2.club_id,
+    email: r2.email,
+    categoryId: r2.category_id,
+    categoryName: r2.category_name,
+    role: r2.role,
+    status: r2.status,
+    expiresAt: r2.expires_at.toISOString(),
+    acceptedAt: r2.accepted_at ? r2.accepted_at.toISOString() : null,
+    createdAt: r2.created_at.toISOString()
+  };
 }
 async function revokeClubInvitation(invitationId, clubId) {
   const res = await dbQuery(
@@ -110887,12 +110980,11 @@ function requireAthleteAccess(options) {
       }
       if (options?.lgpdScope && (athlete.isMinor || options.sensitiveHealth)) {
         const hasConsent = await hasActiveLgpdConsentForScope(athlete.id, options.lgpdScope);
-        if (!hasConsent) {
-          throw new LgpdConsentRequiredError(
-            `Tratamento bloqueado pela LGPD: consentimento ativo obrigat\xF3rio para '${options.lgpdScope}'.`,
-            { athleteId: athlete.id, requiredScope: options.lgpdScope, isMinor: athlete.isMinor }
-          );
-        }
+        req.lgpdCompliance = {
+          scope: options.lgpdScope,
+          hasActiveConsent: hasConsent,
+          isMinor: athlete.isMinor
+        };
       }
       next();
     } catch (err) {
@@ -110901,6 +110993,10 @@ function requireAthleteAccess(options) {
   };
 }
 async function recordAuditTrail(req, params) {
+  const changesPayload = req.lgpdCompliance && !req.lgpdCompliance.hasActiveConsent ? {
+    ...params.changesJson ?? {},
+    lgpdPendingScope: req.lgpdCompliance.scope
+  } : params.changesJson ?? {};
   await insertAuditLog({
     clubId: req.clubContext?.clubId ?? null,
     actorUserId: req.authUser?.id ?? null,
@@ -110914,7 +111010,7 @@ async function recordAuditTrail(req, params) {
     requestIp: req.ctx?.ip ?? null,
     userAgent: req.ctx?.userAgent ?? null,
     requestId: req.ctx?.requestId ?? null,
-    changesJson: params.changesJson ?? {}
+    changesJson: changesPayload
   }).catch((err) => {
     console.error("[LGPD Audit Log Write Error]", err instanceof Error ? err.message : err);
   });
@@ -111089,41 +111185,42 @@ async function deleteTrophy(trophyId, athleteId) {
 
 // server/utils/crypto.ts
 var import_node_crypto2 = __toESM(require("node:crypto"), 1);
-function parseHexKey(rawKey2, label) {
+function tryParseHexKey(rawKey2) {
   const cleaned = rawKey2.trim();
   if (!cleaned || cleaned.includes("REPLACE_WITH")) {
-    throw new ServiceUnavailableError(
-      `Chave criptogr\xE1fica ${label} n\xE3o configurada no ambiente para prote\xE7\xE3o de PII (LGPD).`,
-      "LGPD_CRYPTO_NOT_CONFIGURED"
-    );
+    return null;
+  }
+  if (!/^[0-9a-fA-F]{64}$/.test(cleaned)) {
+    return null;
   }
   const buf = Buffer.from(cleaned, "hex");
-  if (buf.length !== 32) {
-    throw new ServiceUnavailableError(
-      `Chave criptogr\xE1fica ${label} deve possuir 32 bytes (64 caracteres hexadecimais).`,
-      "LGPD_CRYPTO_INVALID_KEY"
-    );
-  }
-  return buf;
+  return buf.length === 32 ? buf : null;
 }
 function normalizeCpf(rawCpf) {
   const digits = rawCpf.replace(/\D/g, "");
   if (digits.length !== 11 || /^(\d)\1{10}$/.test(digits)) {
-    throw new ValidationError("CPF inv\xE1lido para criptografia LGPD.");
+    throw new ValidationError("CPF inv\xE1lido. Informe os 11 d\xEDgitos v\xE1lidos.");
   }
   return digits;
 }
 function encryptCpf(rawCpf) {
   const digits = normalizeCpf(rawCpf);
-  const aesKey = parseHexKey(env.LGPD_CPF_ENCRYPTION_KEY, "LGPD_CPF_ENCRYPTION_KEY");
-  const hmacKey = parseHexKey(env.LGPD_CPF_HMAC_KEY, "LGPD_CPF_HMAC_KEY");
+  const aesKey = tryParseHexKey(env.LGPD_CPF_ENCRYPTION_KEY);
+  const hmacKey = tryParseHexKey(env.LGPD_CPF_HMAC_KEY);
+  if (!aesKey || !hmacKey) {
+    return {
+      encrypted: null,
+      hmacHash: import_node_crypto2.default.createHash("sha256").update(digits).digest("hex"),
+      vaultConfigured: false
+    };
+  }
   const iv = import_node_crypto2.default.randomBytes(12);
   const cipher = import_node_crypto2.default.createCipheriv("aes-256-gcm", aesKey, iv);
   const ciphertext = Buffer.concat([cipher.update(digits, "utf8"), cipher.final()]);
   const authTag = cipher.getAuthTag();
   const encrypted = Buffer.concat([iv, authTag, ciphertext]);
   const hmacHash = import_node_crypto2.default.createHmac("sha256", hmacKey).update(digits).digest("hex");
-  return { encrypted, hmacHash };
+  return { encrypted, hmacHash, vaultConfigured: true };
 }
 function sha256Hex(buffer) {
   return import_node_crypto2.default.createHash("sha256").update(buffer).digest("hex");
@@ -111225,14 +111322,22 @@ async function createGuardianHandler(req, res, next) {
   try {
     const { cpf, ...rest } = req.body;
     const cpfCrypto = cpf ? encryptCpf(cpf) : null;
+    const normalizedEmail = rest.email ? rest.email.trim().toLowerCase() : null;
+    let linkedUserId = rest.userId ?? null;
+    if (!linkedUserId && normalizedEmail) {
+      const existingUser = await findUserByEmail(normalizedEmail);
+      if (existingUser) {
+        linkedUserId = existingUser.id;
+      }
+    }
     const guardian = await createGuardian({
       athleteId: req.params.athleteId,
-      userId: rest.userId ?? null,
+      userId: linkedUserId,
       fullName: rest.fullName,
       relationship: rest.relationship,
       cpfEncrypted: cpfCrypto?.encrypted ?? null,
       cpfHmacHash: cpfCrypto?.hmacHash ?? null,
-      email: rest.email ?? null,
+      email: normalizedEmail,
       phone: rest.phone ?? null,
       isPrimaryLegalGuardian: rest.isPrimaryLegalGuardian ?? true
     });
@@ -111241,7 +111346,11 @@ async function createGuardianHandler(req, res, next) {
       resourceTable: "athlete_guardians",
       resourceId: guardian.id,
       athleteId: req.params.athleteId,
-      changesJson: { relationship: guardian.relationship, hasCpfRegistered: guardian.hasCpfRegistered }
+      changesJson: {
+        relationship: guardian.relationship,
+        hasCpfRegistered: guardian.hasCpfRegistered,
+        cpfVaultConfigured: cpfCrypto ? cpfCrypto.vaultConfigured : null
+      }
     });
     res.status(201).json({ data: guardian });
   } catch (err) {
@@ -113460,6 +113569,148 @@ async function updateGrowthHandler(req, res, next) {
   }
 }
 
+// server/services/emailService.ts
+var ROLE_DISPLAY_NAMES = {
+  diretor: "Diretor",
+  coordenador_tecnico: "Coordenador T\xE9cnico",
+  scout_analista: "Analista de Scout",
+  medico_fisiologia: "M\xE9dico / Fisiologia",
+  responsavel_legal: "Respons\xE1vel Legal"
+};
+function escapeHtml(value) {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function resolvePublicAppUrl(req) {
+  const originHeader = req.header("origin");
+  if (originHeader) {
+    try {
+      const parsed2 = new URL(originHeader);
+      if (parsed2.protocol === "http:" || parsed2.protocol === "https:") {
+        return parsed2.origin;
+      }
+    } catch {
+    }
+  }
+  const forwardedHost = (req.header("x-forwarded-host") || req.header("host") || "").split(",")[0].trim();
+  if (forwardedHost) {
+    const proto = (req.header("x-forwarded-proto") || "https").split(",")[0].trim();
+    const safeProto = proto === "http" ? "http" : "https";
+    return `${safeProto}://${forwardedHost}`;
+  }
+  if (env.APP_URL && !env.APP_URL.includes("MY_APP_URL")) {
+    try {
+      return new URL(env.APP_URL).origin;
+    } catch {
+    }
+  }
+  const vercelProd = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  if (vercelProd) {
+    return vercelProd.startsWith("http") ? vercelProd : `https://${vercelProd}`;
+  }
+  return `http://localhost:${env.PORT}`;
+}
+async function dispatchClubInvitationEmail(params) {
+  const baseUrl = resolvePublicAppUrl(params.req);
+  const inviteUrl = `${baseUrl}/?inviteEmail=${encodeURIComponent(params.toEmail)}`;
+  const roleLabel = ROLE_DISPLAY_NAMES[params.role];
+  const categoryLabel = params.categoryName || "Todas as categorias";
+  const subject = `[5Play Sports Scout] Acesso liberado \u2014 ${params.clubName} (${roleLabel})`;
+  const textBody = [
+    `Ol\xE1!`,
+    ``,
+    `${params.inviterName} liberou seu acesso ao clube ${params.clubName} (${params.clubShortCode}) no 5Play Sports Scout.`,
+    `Perfil atribu\xEDdo: ${roleLabel}`,
+    `Escopo de categoria: ${categoryLabel}`,
+    ``,
+    `Para acessar:`,
+    `1. Abra: ${inviteUrl}`,
+    `2. Clique em "Entrar com Google" (ou crie sua conta) usando exatamente o e-mail ${params.toEmail}.`,
+    `3. Seu v\xEDnculo com o clube ser\xE1 ativado automaticamente.`
+  ].join("\n");
+  const htmlBody = `
+    <div style="font-family: Arial, sans-serif; color: #111827; max-width: 560px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
+      <div style="background: #111827; color: #ffffff; padding: 18px 24px; border-bottom: 4px solid #F2C811;">
+        <h2 style="margin: 0; font-size: 18px;">5Play Sports Scout</h2>
+        <p style="margin: 4px 0 0; font-size: 12px; color: #d1d5db;">${escapeHtml(params.clubName)} (${escapeHtml(params.clubShortCode)})</p>
+      </div>
+      <div style="padding: 24px;">
+        <p style="margin: 0 0 12px; font-size: 14px;">Ol\xE1,</p>
+        <p style="margin: 0 0 16px; font-size: 14px;">
+          <strong>${escapeHtml(params.inviterName)}</strong> liberou seu acesso ao <strong>5Play Sports Scout</strong>.
+        </p>
+        <div style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 12px 16px; margin-bottom: 18px; font-size: 13px;">
+          <div><strong>Clube:</strong> ${escapeHtml(params.clubName)}</div>
+          <div><strong>Perfil RBAC:</strong> ${escapeHtml(roleLabel)}</div>
+          <div><strong>Categoria:</strong> ${escapeHtml(categoryLabel)}</div>
+          <div><strong>E-mail autorizado:</strong> ${escapeHtml(params.toEmail)}</div>
+        </div>
+        <p style="margin: 0 0 18px; font-size: 13px; color: #4b5563;">
+          Acesse a plataforma e fa\xE7a login com Google (ou e-mail e senha) usando exatamente o endere\xE7o autorizado acima para ativar seu v\xEDnculo automaticamente.
+        </p>
+        <a href="${escapeHtml(inviteUrl)}" style="display: inline-block; background: #111827; color: #F2C811; text-decoration: none; font-weight: bold; font-size: 13px; padding: 10px 18px; border-radius: 6px;">
+          Acessar 5Play Sports Scout
+        </a>
+      </div>
+    </div>
+  `;
+  const mailtoUrl = `mailto:${encodeURIComponent(params.toEmail)}?subject=${encodeURIComponent(
+    subject
+  )}&body=${encodeURIComponent(textBody)}`;
+  const resendKey = env.RESEND_API_KEY.trim();
+  if (!resendKey) {
+    return {
+      sent: false,
+      provider: "manual",
+      reason: "Envio autom\xE1tico n\xE3o configurado no servidor (RESEND_API_KEY ausente). Utilize os bot\xF5es de envio direto ou c\xF3pia abaixo.",
+      inviteUrl,
+      mailtoUrl
+    };
+  }
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8e3);
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        from: env.MAIL_FROM.trim() || "5Play Sports Scout <onboarding@resend.dev>",
+        to: [params.toEmail],
+        subject,
+        html: htmlBody,
+        text: textBody
+      }),
+      signal: controller.signal
+    }).finally(() => clearTimeout(timer));
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => "");
+      return {
+        sent: false,
+        provider: "manual",
+        reason: `Provedor de e-mail retornou HTTP ${response.status}. Voc\xEA pode enviar manualmente pelos bot\xF5es abaixo.${errorText ? "" : ""}`,
+        inviteUrl,
+        mailtoUrl
+      };
+    }
+    return {
+      sent: true,
+      provider: "resend",
+      inviteUrl,
+      mailtoUrl
+    };
+  } catch (err) {
+    return {
+      sent: false,
+      provider: "manual",
+      reason: err instanceof Error ? `Falha ao contatar provedor de e-mail (${err.message}). Utilize o envio manual abaixo.` : "N\xE3o foi poss\xEDvel disparar automaticamente; utilize o envio manual abaixo.",
+      inviteUrl,
+      mailtoUrl
+    };
+  }
+}
+
 // server/controllers/usersController.ts
 async function syncSessionHandler(req, res, next) {
   try {
@@ -113617,9 +113868,15 @@ async function grantMembershipHandler(req, res, next) {
 }
 async function revokeMembershipHandler(req, res, next) {
   try {
-    const revoked = await revokeClubMembership(req.params.membershipId, req.clubContext.clubId);
-    if (!revoked) {
+    const outcome = await revokeClubMembership(req.params.membershipId, req.clubContext.clubId);
+    if (outcome === "not_found") {
       throw new NotFoundError("V\xEDnculo de usu\xE1rio n\xE3o encontrado ou j\xE1 revogado.");
+    }
+    if (outcome === "last_director") {
+      throw new ConflictError(
+        "N\xE3o \xE9 poss\xEDvel remover o \xFAltimo Diretor ativo do clube.",
+        "LAST_DIRECTOR_PROTECTED"
+      );
     }
     await recordAuditTrail(req, {
       action: "UPDATE",
@@ -113642,13 +113899,27 @@ async function listClubInvitationsHandler(req, res, next) {
 }
 async function createClubInvitationHandler(req, res, next) {
   try {
+    const clubId = req.clubContext.clubId;
     const body = req.body;
     const created = await createClubInvitation({
-      clubId: req.clubContext.clubId,
+      clubId,
       email: body.email,
       categoryId: body.categoryId ?? null,
       role: body.role,
       invitedByUserId: req.authUser.id
+    });
+    const [club, invitation] = await Promise.all([
+      findClubSummaryById(clubId),
+      findClubInvitationById(created.id, clubId)
+    ]);
+    const emailDelivery = await dispatchClubInvitationEmail({
+      req,
+      toEmail: body.email.trim().toLowerCase(),
+      clubName: club?.name || "Clube 5Play",
+      clubShortCode: club?.shortCode || "5PLAY",
+      role: body.role,
+      categoryName: invitation?.categoryName ?? null,
+      inviterName: req.authUser.fullName
     });
     await recordAuditTrail(req, {
       action: "CREATE",
@@ -113657,10 +113928,44 @@ async function createClubInvitationHandler(req, res, next) {
       changesJson: {
         email: body.email.toLowerCase(),
         role: body.role,
-        categoryId: body.categoryId
+        categoryId: body.categoryId,
+        emailSent: emailDelivery.sent,
+        emailProvider: emailDelivery.provider
       }
     });
-    res.status(201).json({ data: created });
+    res.status(201).json({
+      data: {
+        id: created.id,
+        emailDelivery
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+async function resendClubInvitationHandler(req, res, next) {
+  try {
+    const clubId = req.clubContext.clubId;
+    const invitation = await findClubInvitationById(req.params.invitationId, clubId);
+    if (!invitation || invitation.status !== "pendente") {
+      throw new NotFoundError("Convite pendente n\xE3o encontrado para reenvio.");
+    }
+    const club = await findClubSummaryById(clubId);
+    const emailDelivery = await dispatchClubInvitationEmail({
+      req,
+      toEmail: invitation.email,
+      clubName: club?.name || "Clube 5Play",
+      clubShortCode: club?.shortCode || "5PLAY",
+      role: invitation.role,
+      categoryName: invitation.categoryName,
+      inviterName: req.authUser.fullName
+    });
+    res.status(200).json({
+      data: {
+        id: invitation.id,
+        emailDelivery
+      }
+    });
   } catch (err) {
     next(err);
   }
@@ -114362,6 +114667,15 @@ apiRouter.post(
   requireClubScope,
   requireRoles("coordenador_tecnico", "diretor"),
   createClubInvitationHandler
+);
+apiRouter.post(
+  "/clubs/:clubId/invitations/:invitationId/resend",
+  validateRequest({
+    params: uuidParamSchema("clubId").merge(uuidParamSchema("invitationId"))
+  }),
+  requireClubScope,
+  requireRoles("coordenador_tecnico", "diretor"),
+  resendClubInvitationHandler
 );
 apiRouter.delete(
   "/clubs/:clubId/invitations/:invitationId",

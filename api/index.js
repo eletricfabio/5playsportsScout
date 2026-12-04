@@ -28,7 +28,8 @@ async function vercelApiHandler(req, res) {
     });
   } catch (err) {
     if (console.error("[Vercel API Boot Error]", err), !res.headersSent) {
-      let message = err instanceof Error ? err.message : "Erro interno ao inicializar a API do 5Play Sports Scout.";
+      let rawMessage = err instanceof Error ? err.message.split(`
+`)[0].trim() : "Erro interno ao inicializar a API do 5Play Sports Scout.", message = rawMessage.includes("/") || rawMessage.includes("\\") ? "Falha ao inicializar a fun\xE7\xE3o serverless da API. Verifique os logs da Vercel e as vari\xE1veis de ambiente." : rawMessage;
       res.statusCode = 500, res.setHeader("Content-Type", "application/json; charset=utf-8"), res.end(
         JSON.stringify({
           error: {

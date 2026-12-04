@@ -4,14 +4,17 @@ export interface PaginationParams {
   offset: number;
 }
 
+export interface PaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
 export interface PaginatedResult<T> {
   data: T[];
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-  };
+  pagination: PaginationMeta;
+  meta: PaginationMeta;
 }
 
 export function parsePagination(pageInput?: number, limitInput?: number): PaginationParams {
@@ -28,13 +31,15 @@ export function buildPaginatedResult<T>(
   params: PaginationParams,
 ): PaginatedResult<T> {
   const totalPages = total === 0 ? 0 : Math.ceil(total / params.limit);
+  const paginationMeta: PaginationMeta = {
+    page: params.page,
+    limit: params.limit,
+    total,
+    totalPages,
+  };
   return {
     data,
-    pagination: {
-      page: params.page,
-      limit: params.limit,
-      total,
-      totalPages,
-    },
+    pagination: paginationMeta,
+    meta: paginationMeta,
   };
 }

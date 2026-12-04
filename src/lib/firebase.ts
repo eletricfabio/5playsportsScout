@@ -122,12 +122,12 @@ export interface FirebaseUserSnapshot {
 
 export function extractFirebaseUserSnapshot(user: User | null): FirebaseUserSnapshot | null {
   if (!user) return null;
-  const primaryProvider = user.providerData[0]?.providerId ?? null;
+  const primaryProvider = user.providerData?.[0]?.providerId ?? null;
   return {
     uid: user.uid,
     email: user.email ?? user.displayName ?? user.uid,
     displayName: user.displayName ?? null,
-    emailVerified: user.emailVerified,
+    emailVerified: Boolean(user.emailVerified),
     providerId: primaryProvider,
   };
 }

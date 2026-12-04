@@ -131,9 +131,12 @@ export async function apiRequest<T>(
   const parsed = isJson ? await response.json().catch(() => null) : null;
 
   if (!response.ok) {
-    const errPayload = parsed?.error as
-      | { code?: string; message?: string; details?: unknown; requestId?: string }
-      | undefined;
+    const errPayload =
+      parsed && typeof parsed === 'object' && 'error' in parsed
+        ? (parsed.error as
+            | { code?: string; message?: string; details?: unknown; requestId?: string }
+            | undefined)
+        : undefined;
 
     throw new ApiError(
       response.status,
@@ -141,6 +144,14 @@ export async function apiRequest<T>(
       errPayload?.message || `Erro inesperado do servidor (${response.status}).`,
       errPayload?.details,
       errPayload?.requestId,
+    );
+  }
+
+  if (parsed === null) {
+    throw new ApiError(
+      response.status || 502,
+      'INVALID_API_RESPONSE',
+      'O servidor retornou uma resposta inválida (esperado JSON da API /api/v1).',
     );
   }
 

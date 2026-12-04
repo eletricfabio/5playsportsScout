@@ -112,12 +112,24 @@ export function AuthSessionProvider({ children }: { children: ReactNode }) {
       });
       if (seq !== syncSeqRef.current) return;
 
-      setAuthUser(res.data.user);
-      setClubs(res.data.clubs);
-      setSessionMeta(res.data.session);
+      const sessionData = res?.data;
+      if (!sessionData?.user) {
+        throw new Error('Resposta de sessão inválida retornada pela API.');
+      }
+      const nextClubs = Array.isArray(sessionData.clubs) ? sessionData.clubs : [];
+      const nextMemberships = Array.isArray(sessionData.user.memberships)
+        ? sessionData.user.memberships
+        : [];
+
+      setAuthUser({
+        ...sessionData.user,
+        memberships: nextMemberships,
+      });
+      setClubs(nextClubs);
+      setSessionMeta(sessionData.session ?? null);
       setSelectedClubIdState((prev) => {
-        if (prev && res.data.clubs.some((c) => c.id === prev)) return prev;
-        return res.data.clubs[0]?.id ?? null;
+        if (prev && nextClubs.some((c) => c.id === prev)) return prev;
+        return nextClubs[0]?.id ?? null;
       });
     } catch (err) {
       if (seq !== syncSeqRef.current) return;
@@ -158,7 +170,7 @@ export function AuthSessionProvider({ children }: { children: ReactNode }) {
       context: { clubId: selectedClubId },
     })
       .then((res) => {
-        if (active) setCategories(res.data);
+        if (active) setCategories(Array.isArray(res?.data) ? res.data : []);
       })
       .catch(() => {
         if (active) setCategories([]);
@@ -255,7 +267,8 @@ export function AuthSessionProvider({ children }: { children: ReactNode }) {
 
   const activeRoles: RbacRole[] = useMemo(() => {
     if (!authUser || !selectedClubId) return [];
-    const matched = authUser.memberships.filter(
+    const memberships = Array.isArray(authUser.memberships) ? authUser.memberships : [];
+    const matched = memberships.filter(
       (m) =>
         m.clubId === selectedClubId &&
         m.isActive &&
