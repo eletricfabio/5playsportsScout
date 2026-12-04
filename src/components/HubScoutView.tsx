@@ -5,6 +5,7 @@ import {
   FileSpreadsheet,
   Filter,
   Flame,
+  Pencil,
   Plus,
   RefreshCw,
   Trash2,
@@ -42,6 +43,7 @@ import type {
 } from '../types/api';
 import { ImportBatchModal } from './ImportBatchModal';
 import { Modal } from './Modal';
+import { SeasonPerformanceCard } from './SeasonPerformanceCard';
 import { EmptyStateCard, ErrorAlertCard, LoadingCardGrid } from './StateFeedback';
 
 const ALL_POSITIONS = Object.keys(POSITION_LABELS) as TacticalPosition[];
@@ -51,6 +53,175 @@ const ALL_FINISHING_TYPES = Object.keys(FINISHING_TYPE_LABELS) as FinishingType[
 const ALL_PITCH_ZONES = Object.keys(PITCH_ZONE_LABELS) as PitchZone[];
 const ALL_LEGS = Object.keys(SHOOTING_LEG_LABELS) as ShootingLeg[];
 const ALL_SHOT_OUTCOMES = Object.keys(SHOT_OUTCOME_LABELS) as ShotOutcome[];
+
+type DetailStatsTab = 'lances' | 'passes' | 'posse' | 'defesa';
+
+interface DetailedStatsFormState {
+  xgot: string;
+  penaltyGoals: string;
+  npxg: string;
+  headedShots: string;
+  xa: string;
+  passesCompleted: string;
+  passesAttempted: string;
+  longPassesCompleted: string;
+  longPassesAttempted: string;
+  lineBreakingPasses: string;
+  chancesCreated: string;
+  bigChancesCreated: string;
+  crossesCompleted: string;
+  crossesAttempted: string;
+  dribblesCompleted: string;
+  dribblesAttempted: string;
+  duelsWon: string;
+  duelsAttempted: string;
+  aerialDuelsWon: string;
+  aerialDuelsAttempted: string;
+  touches: string;
+  touchesInOppBox: string;
+  dispossessed: string;
+  foulsWon: string;
+  penaltiesWon: string;
+  defensiveActions: string;
+  tackles: string;
+  interceptions: string;
+  shotsBlocked: string;
+  foulsCommitted: string;
+  ballRecoveries: string;
+  recoveriesFinalThird: string;
+  dribbledPast: string;
+  clearances: string;
+  cleanSheets: string;
+  goalsConceded: string;
+  xgConceded: string;
+  yellowCards: string;
+  redCards: string;
+}
+
+const EMPTY_DETAILED_STATS: DetailedStatsFormState = {
+  xgot: '',
+  penaltyGoals: '',
+  npxg: '',
+  headedShots: '',
+  xa: '',
+  passesCompleted: '',
+  passesAttempted: '',
+  longPassesCompleted: '',
+  longPassesAttempted: '',
+  lineBreakingPasses: '',
+  chancesCreated: '',
+  bigChancesCreated: '',
+  crossesCompleted: '',
+  crossesAttempted: '',
+  dribblesCompleted: '',
+  dribblesAttempted: '',
+  duelsWon: '',
+  duelsAttempted: '',
+  aerialDuelsWon: '',
+  aerialDuelsAttempted: '',
+  touches: '',
+  touchesInOppBox: '',
+  dispossessed: '',
+  foulsWon: '',
+  penaltiesWon: '',
+  defensiveActions: '',
+  tackles: '',
+  interceptions: '',
+  shotsBlocked: '',
+  foulsCommitted: '',
+  ballRecoveries: '',
+  recoveriesFinalThird: '',
+  dribbledPast: '',
+  clearances: '',
+  cleanSheets: '',
+  goalsConceded: '',
+  xgConceded: '',
+  yellowCards: '',
+  redCards: '',
+};
+
+function numToInput(v: number | null | undefined): string {
+  return v === null || v === undefined ? '' : String(v);
+}
+
+function parseOptionalIntInput(raw: string): number | null {
+  const t = raw.trim();
+  if (!t) return null;
+  const n = Number.parseInt(t, 10);
+  return Number.isFinite(n) ? Math.max(0, n) : null;
+}
+
+function parseNonNegativeInt(raw: string, fallback = 0): number {
+  const parsed = parseOptionalIntInput(raw);
+  return parsed === null ? fallback : parsed;
+}
+
+function parseOptionalFloatInput(raw: string): number | null {
+  const t = raw.trim().replace(',', '.');
+  if (!t) return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? Math.max(0, n) : null;
+}
+
+function evaluateStatPair(
+  label: string,
+  completedRaw: string,
+  attemptedRaw: string,
+  completedLabel: string,
+  attemptedLabel: string,
+): {
+  active: boolean;
+  pctText: string | null;
+  warningText: string | null;
+  errorText: string | null;
+} {
+  const c = parseOptionalIntInput(completedRaw);
+  const a = parseOptionalIntInput(attemptedRaw);
+  if (c === null && a === null) {
+    return { active: false, pctText: null, warningText: null, errorText: null };
+  }
+  if (c !== null && a === null) {
+    return {
+      active: true,
+      pctText: null,
+      warningText: `Informe "${attemptedLabel}" para calcular ${label} %.`,
+      errorText: null,
+    };
+  }
+  if (c === null && a !== null) {
+    return {
+      active: true,
+      pctText: null,
+      warningText: `Informe "${completedLabel}" para calcular ${label} %.`,
+      errorText: null,
+    };
+  }
+  if (c !== null && a !== null && c > a) {
+    return {
+      active: true,
+      pctText: null,
+      warningText: null,
+      errorText: `"${completedLabel}" (${c}) não pode exceder "${attemptedLabel}" (${a}).`,
+    };
+  }
+  if (c !== null && a !== null && a === 0) {
+    return {
+      active: true,
+      pctText: '0,0% (0/0)',
+      warningText: null,
+      errorText: null,
+    };
+  }
+  if (c !== null && a !== null && a > 0) {
+    return {
+      active: true,
+      pctText: `${formatDecimalPtBr((c / a) * 100, 1)}% (${c}/${a})`,
+      warningText: null,
+      errorText: null,
+    };
+  }
+  return { active: false, pctText: null, warningText: null, errorText: null };
+}
 
 export function HubScoutView({
   athlete,
@@ -85,6 +256,9 @@ export function HubScoutView({
 
   // Modals
   const [newMatchOpen, setNewMatchOpen] = useState(false);
+  const [editingMatchId, setEditingMatchId] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<unknown>(null);
+  const [detailModalError, setDetailModalError] = useState<unknown>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [detailMatch, setDetailMatch] = useState<{
     match: MatchScoutRecord;
@@ -93,8 +267,10 @@ export function HubScoutView({
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [recalculating, setRecalculating] = useState(false);
+  const [detailStatsOpen, setDetailStatsOpen] = useState(false);
+  const [detailStatsTab, setDetailStatsTab] = useState<DetailStatsTab>('lances');
 
-  // New match form state
+  // Match create / edit form state
   const [mTeam, setMTeam] = useState('');
   const [mDate, setMDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [mCompetition, setMCompetition] = useState('');
@@ -120,6 +296,7 @@ export function HubScoutView({
   const [mShotsOnTarget, setMShotsOnTarget] = useState('0');
   const [mXg, setMXg] = useState('');
   const [mNotes, setMNotes] = useState('');
+  const [mDetailed, setMDetailed] = useState<DetailedStatsFormState>(EMPTY_DETAILED_STATS);
 
   // New finishing event form state
   const [fMinute, setFMinute] = useState('25');
@@ -189,6 +366,7 @@ export function HubScoutView({
 
   async function openMatchDetail(matchId: string) {
     setLoadingDetail(true);
+    setDetailModalError(null);
     setError(null);
     try {
       const res = await apiRequest<{
@@ -202,50 +380,254 @@ export function HubScoutView({
     }
   }
 
-  async function handleCreateMatch(e: FormEvent) {
+  function openCreateMatchModal() {
+    setEditingMatchId(null);
+    setModalError(null);
+    setMTeam('');
+    setMDate(new Date().toISOString().slice(0, 10));
+    setMCompetition('');
+    setMCategoryId(athlete.primaryCategoryId ?? '');
+    setMContext('competicao');
+    setMPhase('fase_grupos');
+    setMIsKnockout(false);
+    setMOpponent('');
+    setMGoalsFor('');
+    setMGoalsAgainst('');
+    setMResult('V');
+    setMIsAggregated(false);
+    setMAggregatedCount('2');
+    setMIsWo(false);
+    setMWoReason('');
+    setMMinutes('70');
+    setMIsStarter(true);
+    setMPosition(athlete.primaryPosition);
+    setMRating('');
+    setMGoals('0');
+    setMAssists('0');
+    setMShotsTotal('0');
+    setMShotsOnTarget('0');
+    setMXg('');
+    setMNotes('');
+    setMDetailed(EMPTY_DETAILED_STATS);
+    setDetailStatsOpen(false);
+    setDetailStatsTab('lances');
+    setNewMatchOpen(true);
+  }
+
+  function openEditMatchModal(m: MatchScoutRecord) {
+    setEditingMatchId(m.id);
+    setModalError(null);
+    setMTeam(m.teamPlayedName);
+    setMDate(m.matchDate.slice(0, 10));
+    setMCompetition(m.competitionName);
+    setMCategoryId(m.categoryId ?? '');
+    setMContext(m.matchContext);
+    setMPhase(m.matchPhase);
+    setMIsKnockout(m.isKnockout);
+    setMOpponent(m.opponentName);
+    setMGoalsFor(numToInput(m.goalsFor));
+    setMGoalsAgainst(numToInput(m.goalsAgainst));
+    setMResult(m.matchResult && m.matchResult !== 'WO' ? m.matchResult : 'V');
+    setMIsAggregated(m.isAggregated);
+    setMAggregatedCount(String(Math.max(2, m.aggregatedMatchCount || 2)));
+    setMIsWo(m.isWo);
+    setMWoReason(m.woReason ?? '');
+    setMMinutes(String(m.minutesPlayed));
+    setMIsStarter(m.isStarter);
+    setMPosition(m.positionPlayed ?? athlete.primaryPosition);
+    setMRating(numToInput(m.scoutRating));
+    setMGoals(String(m.goals));
+    setMAssists(String(m.assists));
+    setMShotsTotal(String(m.shotsTotal));
+    setMShotsOnTarget(String(m.shotsOnTarget));
+    setMXg(numToInput(m.xg));
+    setMNotes(m.notes ?? '');
+    setMDetailed({
+      xgot: numToInput(m.xgot),
+      penaltyGoals: numToInput(m.penaltyGoals),
+      npxg: numToInput(m.npxg),
+      headedShots: numToInput(m.headedShots),
+      xa: numToInput(m.xa),
+      passesCompleted: numToInput(m.passesCompleted),
+      passesAttempted: numToInput(m.passesAttempted),
+      longPassesCompleted: numToInput(m.longPassesCompleted),
+      longPassesAttempted: numToInput(m.longPassesAttempted),
+      lineBreakingPasses: numToInput(m.lineBreakingPasses),
+      chancesCreated: numToInput(m.chancesCreated),
+      bigChancesCreated: numToInput(m.bigChancesCreated),
+      crossesCompleted: numToInput(m.crossesCompleted),
+      crossesAttempted: numToInput(m.crossesAttempted),
+      dribblesCompleted: numToInput(m.dribblesCompleted),
+      dribblesAttempted: numToInput(m.dribblesAttempted),
+      duelsWon: numToInput(m.duelsWon),
+      duelsAttempted: numToInput(m.duelsAttempted),
+      aerialDuelsWon: numToInput(m.aerialDuelsWon),
+      aerialDuelsAttempted: numToInput(m.aerialDuelsAttempted),
+      touches: numToInput(m.touches),
+      touchesInOppBox: numToInput(m.touchesInOppBox),
+      dispossessed: numToInput(m.dispossessed),
+      foulsWon: numToInput(m.foulsWon),
+      penaltiesWon: numToInput(m.penaltiesWon),
+      defensiveActions: numToInput(m.defensiveActions),
+      tackles: numToInput(m.tackles),
+      interceptions: numToInput(m.interceptions),
+      shotsBlocked: numToInput(m.shotsBlocked),
+      foulsCommitted: numToInput(m.foulsCommitted),
+      ballRecoveries: numToInput(m.ballRecoveries),
+      recoveriesFinalThird: numToInput(m.recoveriesFinalThird),
+      dribbledPast: numToInput(m.dribbledPast),
+      clearances: numToInput(m.clearances),
+      cleanSheets: numToInput(m.cleanSheets),
+      goalsConceded: numToInput(m.goalsConceded),
+      xgConceded: numToInput(m.xgConceded),
+      yellowCards: numToInput(m.yellowCards),
+      redCards: numToInput(m.redCards),
+    });
+    setDetailStatsOpen(true);
+    setDetailStatsTab('lances');
+    setNewMatchOpen(true);
+  }
+
+  async function handleSaveMatch(e: FormEvent) {
     e.preventDefault();
     setSubmitting(true);
-    setError(null);
+    setModalError(null);
     try {
       const year = Number(mDate.slice(0, 4)) || new Date().getFullYear();
-      await apiRequest(`/athletes/${athlete.id}/matches`, {
-        method: 'POST',
-        context,
-        body: {
-          categoryId: mCategoryId || null,
-          teamPlayedName: mTeam.trim(),
-          matchDate: mDate,
-          seasonYear: year,
-          competitionName: mCompetition.trim(),
-          matchContext: mContext,
-          matchPhase: mPhase,
-          isKnockout: mIsKnockout,
-          opponentName: mOpponent.trim(),
-          goalsFor: mGoalsFor !== '' ? Number(mGoalsFor) : null,
-          goalsAgainst: mGoalsAgainst !== '' ? Number(mGoalsAgainst) : null,
-          matchResult: mIsWo ? 'WO' : mResult,
-          isAggregated: mIsAggregated,
-          aggregatedMatchCount: mIsAggregated ? Math.max(2, Number(mAggregatedCount) || 2) : 1,
-          isWo: mIsWo,
-          woReason: mIsWo ? mWoReason.trim() || 'W.O. oficial' : null,
-          minutesPlayed: mIsWo ? 0 : Number(mMinutes) || 0,
-          isStarter: mIsStarter,
-          positionPlayed: mPosition,
-          scoutRating: mRating !== '' ? Number(mRating) : null,
-          goals: mIsWo ? 0 : Number(mGoals) || 0,
-          assists: mIsWo ? 0 : Number(mAssists) || 0,
-          shotsTotal: mIsWo ? 0 : Number(mShotsTotal) || 0,
-          shotsOnTarget: mIsWo ? 0 : Number(mShotsOnTarget) || 0,
-          xg: mXg !== '' ? Number(mXg) : null,
-          notes: mNotes.trim() || null,
-        },
-      });
+      const minutesPlayed = mIsWo ? 0 : parseNonNegativeInt(mMinutes, 0);
+      const goals = mIsWo ? 0 : parseNonNegativeInt(mGoals, 0);
+      const assists = mIsWo ? 0 : parseNonNegativeInt(mAssists, 0);
+      const shotsTotal = mIsWo ? 0 : parseNonNegativeInt(mShotsTotal, 0);
+      const shotsOnTarget = mIsWo ? 0 : parseNonNegativeInt(mShotsOnTarget, 0);
+      const aggregatedMatchCount = mIsAggregated
+        ? Math.max(2, parseNonNegativeInt(mAggregatedCount, 2))
+        : 1;
+
+      if (!mIsAggregated && minutesPlayed > 600) {
+        throw new Error(
+          'Partida unitária não pode exceder 600 minutos. Para temporada/bloco de jogos, marque Registro Agregado.',
+        );
+      }
+
+      if (shotsOnTarget > shotsTotal) {
+        throw new Error(
+          `Chutes no Gol (${shotsOnTarget}) não pode exceder Chutes Totais (${shotsTotal}).`,
+        );
+      }
+
+      const detailedPayload = {
+        xgot: parseOptionalFloatInput(mDetailed.xgot),
+        penaltyGoals: parseOptionalIntInput(mDetailed.penaltyGoals),
+        npxg: parseOptionalFloatInput(mDetailed.npxg),
+        headedShots: parseOptionalIntInput(mDetailed.headedShots),
+        xa: parseOptionalFloatInput(mDetailed.xa),
+        passesCompleted: parseOptionalIntInput(mDetailed.passesCompleted),
+        passesAttempted: parseOptionalIntInput(mDetailed.passesAttempted),
+        longPassesCompleted: parseOptionalIntInput(mDetailed.longPassesCompleted),
+        longPassesAttempted: parseOptionalIntInput(mDetailed.longPassesAttempted),
+        lineBreakingPasses: parseOptionalIntInput(mDetailed.lineBreakingPasses),
+        chancesCreated: parseOptionalIntInput(mDetailed.chancesCreated),
+        bigChancesCreated: parseOptionalIntInput(mDetailed.bigChancesCreated),
+        crossesCompleted: parseOptionalIntInput(mDetailed.crossesCompleted),
+        crossesAttempted: parseOptionalIntInput(mDetailed.crossesAttempted),
+        dribblesCompleted: parseOptionalIntInput(mDetailed.dribblesCompleted),
+        dribblesAttempted: parseOptionalIntInput(mDetailed.dribblesAttempted),
+        duelsWon: parseOptionalIntInput(mDetailed.duelsWon),
+        duelsAttempted: parseOptionalIntInput(mDetailed.duelsAttempted),
+        aerialDuelsWon: parseOptionalIntInput(mDetailed.aerialDuelsWon),
+        aerialDuelsAttempted: parseOptionalIntInput(mDetailed.aerialDuelsAttempted),
+        touches: parseOptionalIntInput(mDetailed.touches),
+        touchesInOppBox: parseOptionalIntInput(mDetailed.touchesInOppBox),
+        dispossessed: parseOptionalIntInput(mDetailed.dispossessed),
+        foulsWon: parseOptionalIntInput(mDetailed.foulsWon),
+        penaltiesWon: parseOptionalIntInput(mDetailed.penaltiesWon),
+        defensiveActions: parseOptionalIntInput(mDetailed.defensiveActions),
+        tackles: parseOptionalIntInput(mDetailed.tackles),
+        interceptions: parseOptionalIntInput(mDetailed.interceptions),
+        shotsBlocked: parseOptionalIntInput(mDetailed.shotsBlocked),
+        foulsCommitted: parseOptionalIntInput(mDetailed.foulsCommitted),
+        ballRecoveries: parseOptionalIntInput(mDetailed.ballRecoveries),
+        recoveriesFinalThird: parseOptionalIntInput(mDetailed.recoveriesFinalThird),
+        dribbledPast: parseOptionalIntInput(mDetailed.dribbledPast),
+        clearances: parseOptionalIntInput(mDetailed.clearances),
+        cleanSheets: parseOptionalIntInput(mDetailed.cleanSheets),
+        goalsConceded: parseOptionalIntInput(mDetailed.goalsConceded),
+        xgConceded: parseOptionalFloatInput(mDetailed.xgConceded),
+        yellowCards: parseOptionalIntInput(mDetailed.yellowCards),
+        redCards: parseOptionalIntInput(mDetailed.redCards),
+      };
+
+      const pairConflicts: Array<[number | null, number | null, string]> = [
+        [detailedPayload.passesCompleted, detailedPayload.passesAttempted, 'Passes certos não pode exceder Passes tentados.'],
+        [detailedPayload.longPassesCompleted, detailedPayload.longPassesAttempted, 'Passes longos certos não pode exceder Passes longos tentados.'],
+        [detailedPayload.crossesCompleted, detailedPayload.crossesAttempted, 'Cruzamentos certos não pode exceder Cruzamentos tentados.'],
+        [detailedPayload.dribblesCompleted, detailedPayload.dribblesAttempted, 'Dribles certos não pode exceder Dribles tentados.'],
+        [detailedPayload.duelsWon, detailedPayload.duelsAttempted, 'Disputas ganhas não pode exceder Disputas tentadas.'],
+        [detailedPayload.aerialDuelsWon, detailedPayload.aerialDuelsAttempted, 'Duelos aéreos vencidos não pode exceder Aéreos tentados.'],
+      ];
+
+      for (const [completed, attempted, msg] of pairConflicts) {
+        if (completed !== null && attempted !== null && completed > attempted) {
+          throw new Error(msg);
+        }
+      }
+
+      const fullPayload = {
+        categoryId: mCategoryId || null,
+        teamPlayedName: mTeam.trim(),
+        matchDate: mDate,
+        seasonYear: year,
+        competitionName: mCompetition.trim(),
+        matchContext: mContext,
+        matchPhase: mPhase,
+        isKnockout: mIsKnockout,
+        opponentName: mOpponent.trim(),
+        goalsFor: parseOptionalIntInput(mGoalsFor),
+        goalsAgainst: parseOptionalIntInput(mGoalsAgainst),
+        matchResult: mIsWo ? 'WO' : mResult,
+        isAggregated: mIsAggregated,
+        aggregatedMatchCount,
+        isWo: mIsWo,
+        woReason: mIsWo ? mWoReason.trim() || 'W.O. oficial' : null,
+        minutesPlayed,
+        isStarter: mIsStarter,
+        positionPlayed: mPosition,
+        scoutRating: parseOptionalFloatInput(mRating),
+        goals,
+        assists,
+        shotsTotal,
+        shotsOnTarget,
+        xg: parseOptionalFloatInput(mXg),
+        notes: mNotes.trim() || null,
+        ...detailedPayload,
+      };
+
+      if (editingMatchId) {
+        await apiRequest(`/matches/${editingMatchId}`, {
+          method: 'PATCH',
+          context,
+          body: fullPayload,
+        });
+        if (detailMatch?.match.id === editingMatchId) {
+          await openMatchDetail(editingMatchId);
+        }
+      } else {
+        await apiRequest(`/athletes/${athlete.id}/matches`, {
+          method: 'POST',
+          context,
+          body: fullPayload,
+        });
+      }
+
       setNewMatchOpen(false);
+      setEditingMatchId(null);
+      setModalError(null);
       setMOpponent('');
       setMNotes('');
+      setMDetailed(EMPTY_DETAILED_STATS);
       await loadScoutData();
     } catch (err) {
-      setError(err);
+      setModalError(err);
     } finally {
       setSubmitting(false);
     }
@@ -267,7 +649,7 @@ export function HubScoutView({
     e.preventDefault();
     if (!detailMatch) return;
     setSubmitting(true);
-    setError(null);
+    setDetailModalError(null);
     try {
       await apiRequest(`/matches/${detailMatch.match.id}/finishing-events`, {
         method: 'POST',
@@ -286,7 +668,7 @@ export function HubScoutView({
       await openMatchDetail(detailMatch.match.id);
       await loadScoutData();
     } catch (err) {
-      setError(err);
+      setDetailModalError(err);
     } finally {
       setSubmitting(false);
     }
@@ -294,6 +676,7 @@ export function HubScoutView({
 
   async function handleDeleteFinishingEvent(eventId: string) {
     if (!detailMatch) return;
+    setDetailModalError(null);
     try {
       await apiRequest(`/matches/${detailMatch.match.id}/finishing-events/${eventId}`, {
         method: 'DELETE',
@@ -302,7 +685,7 @@ export function HubScoutView({
       await openMatchDetail(detailMatch.match.id);
       await loadScoutData();
     } catch (err) {
-      setError(err);
+      setDetailModalError(err);
     }
   }
 
@@ -419,7 +802,7 @@ export function HubScoutView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setNewMatchOpen(true)}
+                  onClick={openCreateMatchModal}
                   className="inline-flex items-center gap-1.5 whitespace-nowrap rounded bg-header-dark px-3 py-1.5 text-xs font-bold text-white hover:bg-gray-800"
                 >
                   <Plus className="h-3.5 w-3.5 text-gold-accent" />
@@ -680,7 +1063,7 @@ export function HubScoutView({
                   <div className="flex flex-wrap justify-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setNewMatchOpen(true)}
+                      onClick={openCreateMatchModal}
                       className="inline-flex items-center gap-1.5 rounded bg-header-dark px-3.5 py-2 text-xs font-bold text-white"
                     >
                       <Plus className="h-3.5 w-3.5 text-gold-accent" />
@@ -700,6 +1083,11 @@ export function HubScoutView({
             />
           ) : (
             <>
+              {/* Desempenho na temporada (44 estatísticas em 5 grupos + Rank por posição) */}
+              {metrics.seasonPerformance && (
+                <SeasonPerformanceCard performance={metrics.seasonPerformance} />
+              )}
+
               {/* Linha 1 de Gráficos: Por Equipe + Evolução Mensal */}
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
                 <section className="rounded-md border border-border-subtle bg-card-surface p-5 lg:col-span-5">
@@ -1291,14 +1679,25 @@ export function HubScoutView({
                               {loadingDetail ? '...' : 'Detalhar'}
                             </button>
                             {canWriteScout && (
-                              <button
-                                type="button"
-                                onClick={() => void handleDeleteMatch(m.id)}
-                                aria-label="Excluir partida"
-                                className="rounded p-1 text-text-muted hover:bg-danger-bg hover:text-danger"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditMatchModal(m)}
+                                  aria-label="Editar estatísticas da partida"
+                                  title="Editar estatísticas"
+                                  className="rounded p-1 text-text-muted hover:bg-surface-subtle hover:text-on-card-surface"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteMatch(m.id)}
+                                  aria-label="Excluir partida"
+                                  className="rounded p-1 text-text-muted hover:bg-danger-bg hover:text-danger"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </>
                             )}
                           </div>
                         </td>
@@ -1312,15 +1711,24 @@ export function HubScoutView({
         </>
       )}
 
-      {/* Modal: Lançar Nova Partida */}
+      {/* Modal: Lançar ou Editar Registro de Scout de Partida */}
       <Modal
         open={newMatchOpen}
-        onClose={() => setNewMatchOpen(false)}
-        title="Lançar Registro de Scout de Partida"
+        onClose={() => {
+          setNewMatchOpen(false);
+          setEditingMatchId(null);
+          setModalError(null);
+        }}
+        title={
+          editingMatchId
+            ? 'Editar Registro & Estatísticas de Scout'
+            : 'Lançar Registro de Scout de Partida'
+        }
         subtitle={`Atleta: ${athlete.fullName}`}
-        maxWidthClass="max-w-3xl"
+        maxWidthClass="max-w-4xl"
       >
-        <form onSubmit={handleCreateMatch} className="space-y-4">
+        <form onSubmit={handleSaveMatch} className="space-y-4">
+          {Boolean(modalError) && <ErrorAlertCard error={modalError} />}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="block text-xs font-bold text-text-secondary">
@@ -1523,10 +1931,13 @@ export function HubScoutView({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-text-secondary">Minutos Jogados</label>
+              <label className="block text-xs font-bold text-text-secondary">
+                Minutos Jogados {mIsAggregated ? '(Agregado até 30.000)' : '(até 600)'}
+              </label>
               <input
                 type="number"
                 min={0}
+                max={mIsAggregated ? 30000 : 600}
                 disabled={mIsWo}
                 value={mIsWo ? '0' : mMinutes}
                 onChange={(e) => setMMinutes(e.target.value)}
@@ -1587,12 +1998,19 @@ export function HubScoutView({
             </div>
           </div>
 
+          {!mIsWo && parseNonNegativeInt(mShotsOnTarget, 0) > parseNonNegativeInt(mShotsTotal, 0) && (
+            <p className="rounded border border-danger/30 bg-danger-bg px-3 py-1.5 text-xs font-medium text-danger">
+              Chutes no Gol ({parseNonNegativeInt(mShotsOnTarget, 0)}) não pode exceder Chutes Totais ({parseNonNegativeInt(mShotsTotal, 0)}).
+            </p>
+          )}
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="block text-xs font-bold text-text-secondary">xG</label>
               <input
                 type="number"
                 step="0.01"
+                min={0}
                 value={mXg}
                 onChange={(e) => setMXg(e.target.value)}
                 className="mt-1 w-full rounded border border-border-strong px-2.5 py-1.5 text-sm"
@@ -1609,10 +2027,622 @@ export function HubScoutView({
             </div>
           </div>
 
+          {/* Estatísticas Detalhadas (Lances, Passes, Posse, Defesa & Disciplina) */}
+          {(() => {
+            const countFilled = (keys: Array<keyof DetailedStatsFormState>) =>
+              keys.filter((k) => mDetailed[k].trim() !== '').length;
+            const lancesFilled = countFilled(['xgot', 'penaltyGoals', 'npxg', 'headedShots']);
+            const passesFilled = countFilled([
+              'xa',
+              'passesCompleted',
+              'passesAttempted',
+              'longPassesCompleted',
+              'longPassesAttempted',
+              'lineBreakingPasses',
+              'chancesCreated',
+              'bigChancesCreated',
+              'crossesCompleted',
+              'crossesAttempted',
+            ]);
+            const posseFilled = countFilled([
+              'dribblesCompleted',
+              'dribblesAttempted',
+              'duelsWon',
+              'duelsAttempted',
+              'aerialDuelsWon',
+              'aerialDuelsAttempted',
+              'touches',
+              'touchesInOppBox',
+              'dispossessed',
+              'foulsWon',
+              'penaltiesWon',
+            ]);
+            const defesaFilled = countFilled([
+              'defensiveActions',
+              'tackles',
+              'interceptions',
+              'shotsBlocked',
+              'foulsCommitted',
+              'ballRecoveries',
+              'recoveriesFinalThird',
+              'dribbledPast',
+              'clearances',
+              'cleanSheets',
+              'goalsConceded',
+              'xgConceded',
+              'yellowCards',
+              'redCards',
+            ]);
+            const totalDetailedFilled = lancesFilled + passesFilled + posseFilled + defesaFilled;
+            const passPairs = [
+              evaluateStatPair(
+                'Passes bem-sucedidos',
+                mDetailed.passesCompleted,
+                mDetailed.passesAttempted,
+                'Passes certos',
+                'Passes tentados',
+              ),
+              evaluateStatPair(
+                'Passes longos certos',
+                mDetailed.longPassesCompleted,
+                mDetailed.longPassesAttempted,
+                'Passes longos certos',
+                'Passes longos tent.',
+              ),
+              evaluateStatPair(
+                'Cruzamentos bem-sucedidos',
+                mDetailed.crossesCompleted,
+                mDetailed.crossesAttempted,
+                'Cruzamentos certos',
+                'Cruzamentos tent.',
+              ),
+            ].filter((p) => p.active);
+
+            const possePairs = [
+              evaluateStatPair(
+                'Dribles certos',
+                mDetailed.dribblesCompleted,
+                mDetailed.dribblesAttempted,
+                'Dribles certos',
+                'Dribles tentados',
+              ),
+              evaluateStatPair(
+                'Disputas ganhas',
+                mDetailed.duelsWon,
+                mDetailed.duelsAttempted,
+                'Disputas ganhas',
+                'Disputas tentadas',
+              ),
+              evaluateStatPair(
+                'Duelos aéreos vencidos',
+                mDetailed.aerialDuelsWon,
+                mDetailed.aerialDuelsAttempted,
+                'Aéreos vencidos',
+                'Aéreos tentados',
+              ),
+            ].filter((p) => p.active);
+
+            const tabs: Array<{ id: DetailStatsTab; label: string; filled: number; total: number }> = [
+              { id: 'lances', label: 'Lances & xG', filled: lancesFilled, total: 4 },
+              { id: 'passes', label: 'Passes & Criação', filled: passesFilled, total: 10 },
+              { id: 'posse', label: 'Posse & Duelos', filled: posseFilled, total: 11 },
+              { id: 'defesa', label: 'Defesa & Disciplina', filled: defesaFilled, total: 14 },
+            ];
+
+            return (
+              <div className="rounded border border-border-subtle bg-surface-subtle p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-display text-xs font-bold text-on-card-surface">
+                      Estatísticas Detalhadas da Temporada ({totalDetailedFilled}/39 preenchidos)
+                    </p>
+                    <p className="text-[11px] text-text-muted">
+                      Alimente xGOT, passes, dribles, disputas, desarmes, cartões e demais indicadores. Deixe vazio para apagar um valor.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDetailStatsOpen((v) => !v)}
+                    className="rounded border border-border-strong bg-card-surface px-2.5 py-1 text-xs font-bold text-on-card-surface hover:bg-surface-subtle"
+                  >
+                    {detailStatsOpen ? 'Ocultar métricas detalhadas' : 'Expandir métricas detalhadas'}
+                  </button>
+                </div>
+
+                {detailStatsOpen && (
+                  <div className="mt-3 space-y-3 border-t border-border-subtle pt-3">
+                    <div className="flex flex-wrap gap-1.5">
+                      {tabs.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setDetailStatsTab(t.id)}
+                          className={`rounded px-2.5 py-1 text-xs font-bold transition-colors ${
+                            detailStatsTab === t.id
+                              ? 'bg-header-dark text-white'
+                              : 'border border-border-strong bg-card-surface text-text-secondary hover:text-on-card-surface'
+                          }`}
+                        >
+                          {t.label}{' '}
+                          <span className="ml-1 font-mono text-[10px] opacity-75">
+                            ({t.filled}/{t.total})
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+
+                    {detailStatsTab === 'lances' && (
+                      <div className="space-y-2.5">
+                        <p className="text-[11px] text-text-muted">
+                          Gols, xG, Chutes e Finalizações no gol ficam nos campos principais acima e integram o card Lances automaticamente.
+                        </p>
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">xG no alvo (xGOT)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        value={mDetailed.xgot}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, xgot: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Gols de pênalti</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.penaltyGoals}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, penaltyGoals: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">xG sem pênaltis</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        value={mDetailed.npxg}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, npxg: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Finaliz. de cabeça</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.headedShots}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, headedShots: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+                )}
+
+                {detailStatsTab === 'passes' && (
+                  <div className="space-y-2.5">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">xA</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        value={mDetailed.xa}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, xa: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Passes certos</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.passesCompleted}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, passesCompleted: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Passes tentados</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.passesAttempted}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, passesAttempted: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Passes longos certos</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.longPassesCompleted}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, longPassesCompleted: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Passes longos tent.</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.longPassesAttempted}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, longPassesAttempted: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Quebram linhas</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.lineBreakingPasses}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, lineBreakingPasses: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Chances criadas</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.chancesCreated}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, chancesCreated: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Grandes chances</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.bigChancesCreated}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, bigChancesCreated: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Cruzamentos certos</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.crossesCompleted}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, crossesCompleted: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Cruzamentos tent.</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.crossesAttempted}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, crossesAttempted: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                  </div>
+                  {passPairs.length > 0 && (
+                    <div className="space-y-1 rounded border border-border-subtle bg-card-surface px-2.5 py-2 text-[11px]">
+                      {passPairs.map((pair, idx) => (
+                        <p
+                          key={idx}
+                          className={
+                            pair.errorText
+                              ? 'font-semibold text-danger'
+                              : pair.warningText
+                                ? 'text-warning'
+                                : 'font-medium text-emerald-700 tabular-nums'
+                          }
+                        >
+                          {pair.errorText ?? pair.warningText ?? `Taxa calculada: ${pair.pctText}`}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                  </div>
+                )}
+
+                {detailStatsTab === 'posse' && (
+                  <div className="space-y-2.5">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Dribles certos</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.dribblesCompleted}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, dribblesCompleted: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Dribles tentados</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.dribblesAttempted}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, dribblesAttempted: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Disputas ganhas</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.duelsWon}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, duelsWon: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Disputas tentadas</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.duelsAttempted}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, duelsAttempted: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Aéreos vencidos</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.aerialDuelsWon}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, aerialDuelsWon: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Aéreos tentados</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.aerialDuelsAttempted}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, aerialDuelsAttempted: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Toques</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.touches}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, touches: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Toques área adv.</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.touchesInOppBox}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, touchesInOppBox: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Bolas roubadas (perd.)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.dispossessed}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, dispossessed: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Faltas sofridas</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.foulsWon}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, foulsWon: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Pênaltis sofridos</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.penaltiesWon}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, penaltiesWon: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                  </div>
+                  {possePairs.length > 0 && (
+                    <div className="space-y-1 rounded border border-border-subtle bg-card-surface px-2.5 py-2 text-[11px]">
+                      {possePairs.map((pair, idx) => (
+                        <p
+                          key={idx}
+                          className={
+                            pair.errorText
+                              ? 'font-semibold text-danger'
+                              : pair.warningText
+                                ? 'text-warning'
+                                : 'font-medium text-emerald-700 tabular-nums'
+                          }
+                        >
+                          {pair.errorText ?? pair.warningText ?? `Taxa calculada: ${pair.pctText}`}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                  </div>
+                )}
+
+                {detailStatsTab === 'defesa' && (
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Ações defensivas</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.defensiveActions}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, defensiveActions: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Desarmes</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.tackles}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, tackles: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Intercepções</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.interceptions}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, interceptions: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Chutes bloqueados</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.shotsBlocked}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, shotsBlocked: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Faltas cometidas</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.foulsCommitted}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, foulsCommitted: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Recup. posse de bola</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.ballRecoveries}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, ballRecoveries: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Recup. terço final</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.recoveriesFinalThird}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, recoveriesFinalThird: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Dribles sofridos</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.dribbledPast}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, dribbledPast: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Bolas afastadas</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.clearances}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, clearances: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Jogos sem sofrer gols</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.cleanSheets}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, cleanSheets: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Gols sofridos (campo)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.goalsConceded}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, goalsConceded: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">xG contra (em campo)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        value={mDetailed.xgConceded}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, xgConceded: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Cartões amarelos</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.yellowCards}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, yellowCards: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-text-secondary">Cartões vermelhos</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={mDetailed.redCards}
+                        onChange={(e) => setMDetailed((s) => ({ ...s, redCards: e.target.value }))}
+                        className="mt-1 w-full rounded border border-border-strong bg-card-surface px-2 py-1 text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+            );
+          })()}
+
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setNewMatchOpen(false)}
+              onClick={() => {
+                setNewMatchOpen(false);
+                setEditingMatchId(null);
+                setModalError(null);
+              }}
               className="rounded border border-border-strong px-4 py-2 text-xs font-bold"
             >
               Cancelar
@@ -1622,7 +2652,11 @@ export function HubScoutView({
               disabled={submitting}
               className="rounded bg-header-dark px-4 py-2 text-xs font-bold text-white"
             >
-              {submitting ? 'Salvando...' : 'Salvar Partida'}
+              {submitting
+                ? 'Salvando...'
+                : editingMatchId
+                  ? 'Atualizar Estatísticas'
+                  : 'Salvar Partida'}
             </button>
           </div>
         </form>
@@ -1631,7 +2665,10 @@ export function HubScoutView({
       {/* Modal: Detalhe da Partida + Cadastro de Finalizações */}
       <Modal
         open={detailMatch !== null}
-        onClose={() => setDetailMatch(null)}
+        onClose={() => {
+          setDetailMatch(null);
+          setDetailModalError(null);
+        }}
         title={
           detailMatch
             ? `${detailMatch.match.teamPlayedName} vs ${detailMatch.match.opponentName}`
@@ -1646,6 +2683,7 @@ export function HubScoutView({
       >
         {detailMatch && (
           <div className="space-y-5">
+            {Boolean(detailModalError) && <ErrorAlertCard error={detailModalError} />}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-5 text-center tabular-nums">
               <div className="rounded border border-border-subtle bg-surface-subtle p-2.5">
                 <span className="text-[11px] text-text-muted">Minutos</span>
@@ -1680,6 +2718,23 @@ export function HubScoutView({
                 </p>
               </div>
             </div>
+
+            {canWriteScout && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const m = detailMatch.match;
+                    setDetailMatch(null);
+                    openEditMatchModal(m);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded border border-border-strong bg-card-surface px-3 py-1.5 text-xs font-bold text-on-card-surface hover:bg-surface-subtle"
+                >
+                  <Pencil className="h-3.5 w-3.5 text-bi-blue" />
+                  Editar Estatísticas Completas desta Partida
+                </button>
+              </div>
+            )}
 
             {canWriteScout && (
               <form

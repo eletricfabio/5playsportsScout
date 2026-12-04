@@ -178674,7 +178674,57 @@ async function syncFirebaseSessionUser(identity) {
     };
   });
 }
-async function listClubCategories(clubId) {
+var DEFAULT_CATEGORY_SPECS = [
+  { name: "Sub-6", ageOffset: 6 },
+  { name: "Sub-7", ageOffset: 7 },
+  { name: "Sub-8", ageOffset: 8 },
+  { name: "Sub-9", ageOffset: 9 },
+  { name: "Sub-10", ageOffset: 10 },
+  { name: "Sub-11", ageOffset: 11 },
+  { name: "Sub-12", ageOffset: 12 },
+  { name: "Sub-13", ageOffset: 13 },
+  { name: "Sub-14", ageOffset: 14 },
+  { name: "Sub-15", ageOffset: 15 },
+  { name: "Sub-16", ageOffset: 16 },
+  { name: "Sub-17", ageOffset: 17 },
+  { name: "Sub-18", ageOffset: 18 },
+  { name: "Sub-19", ageOffset: 19 },
+  { name: "Sub-20", ageOffset: 20 },
+  { name: "Sub-23", ageOffset: 23 },
+  { name: "Profissional", ageOffset: null }
+];
+async function ensureDefaultClubCategories(clubId, client) {
+  const countRes = await dbQuery(
+    `SELECT COUNT(*)::int AS total FROM public.categories WHERE club_id = $1`,
+    [clubId],
+    client
+  );
+  if ((countRes.rows[0]?.total ?? 0) > 0) {
+    return;
+  }
+  const currentYear = (/* @__PURE__ */ new Date()).getUTCFullYear();
+  const seasonLabel = String(currentYear);
+  const names = [];
+  const birthYears = [];
+  const seasons = [];
+  for (const spec of DEFAULT_CATEGORY_SPECS) {
+    names.push(spec.name);
+    birthYears.push(spec.ageOffset !== null ? currentYear - spec.ageOffset : null);
+    seasons.push(seasonLabel);
+  }
+  await dbQuery(
+    `
+    INSERT INTO public.categories (club_id, name, birth_year, season_label, is_active)
+    SELECT $1, t.name, t.birth_year, t.season_label, TRUE
+    FROM UNNEST($2::varchar[], $3::smallint[], $4::varchar[]) AS t(name, birth_year, season_label)
+    ON CONFLICT (club_id, name, season_label) DO NOTHING
+    `,
+    [clubId, names, birthYears, seasons],
+    client
+  );
+}
+async function listClubCategories(clubId, client) {
+  await ensureDefaultClubCategories(clubId, client);
   const res = await dbQuery(
     `
     SELECT id, club_id, name, birth_year, season_label, is_active
@@ -178682,7 +178732,8 @@ async function listClubCategories(clubId) {
     WHERE club_id = $1 AND is_active = TRUE
     ORDER BY birth_year DESC NULLS LAST, name ASC
     `,
-    [clubId]
+    [clubId],
+    client
   );
   return res.rows.map((r2) => ({
     id: r2.id,
@@ -178692,6 +178743,43 @@ async function listClubCategories(clubId) {
     seasonLabel: r2.season_label,
     isActive: r2.is_active
   }));
+}
+async function resolveCategoryIdForBirthDate(clubId, birthDate, client) {
+  const birthYear = Number(birthDate.slice(0, 4));
+  if (!Number.isFinite(birthYear) || birthYear < 1950 || birthYear > 2035) {
+    return null;
+  }
+  const categories = await listClubCategories(clubId, client);
+  if (categories.length === 0) return null;
+  const refYear = (/* @__PURE__ */ new Date()).getUTCFullYear();
+  const ageTurnedThisYear = refYear - birthYear;
+  let targetName;
+  if (ageTurnedThisYear <= 6) {
+    targetName = "Sub-6";
+  } else if (ageTurnedThisYear <= 20) {
+    targetName = `Sub-${ageTurnedThisYear}`;
+  } else if (ageTurnedThisYear <= 23) {
+    targetName = "Sub-23";
+  } else {
+    targetName = "Profissional";
+  }
+  const byExactBirthYear = categories.find((c) => c.birthYear === birthYear);
+  if (byExactBirthYear) return byExactBirthYear.id;
+  const normalizedTarget = targetName.toLowerCase();
+  const byExactName = categories.find((c) => c.name.trim().toLowerCase() === normalizedTarget);
+  if (byExactName) return byExactName.id;
+  if (ageTurnedThisYear >= 21) {
+    const pro = categories.find((c) => c.name.trim().toLowerCase().includes("profissional"));
+    if (pro) return pro.id;
+  }
+  const withBirthYear = categories.filter((c) => c.birthYear !== null);
+  if (withBirthYear.length > 0) {
+    withBirthYear.sort(
+      (a, b) => Math.abs((a.birthYear ?? birthYear) - birthYear) - Math.abs((b.birthYear ?? birthYear) - birthYear)
+    );
+    return withBirthYear[0].id;
+  }
+  return null;
 }
 async function listClubMemberships(clubId) {
   const res = await dbQuery(
@@ -178785,11 +178873,18 @@ async function createClubWithDirector(input2) {
     return await withTransaction(async (client) => {
       const clubRes = await client.query(
         `
-        INSERT INTO public.clubs (name, short_code, country, city, state_uf)
-        VALUES ($1, UPPER($2), $3, $4, $5)
+        INSERT INTO public.clubs (name, short_code, country, city, state_uf, logo_storage_key)
+        VALUES ($1, UPPER($2), $3, $4, $5, $6)
         RETURNING id, name, short_code, country, city, state_uf, logo_storage_key, is_active
         `,
-        [input2.name, input2.shortCode, input2.country, input2.city, input2.stateUf]
+        [
+          input2.name,
+          input2.shortCode,
+          input2.country,
+          input2.city,
+          input2.stateUf,
+          input2.logoStorageKey ?? null
+        ]
       );
       const club = clubRes.rows[0];
       await client.query(
@@ -178801,6 +178896,7 @@ async function createClubWithDirector(input2) {
         `,
         [input2.directorUserId, club.id]
       );
+      await ensureDefaultClubCategories(club.id, client);
       return {
         id: club.id,
         name: club.name,
@@ -178821,6 +178917,29 @@ async function createClubWithDirector(input2) {
     }
     throw err;
   }
+}
+async function updateClubLogo(clubId, logoStorageKey) {
+  const res = await dbQuery(
+    `
+    UPDATE public.clubs
+    SET logo_storage_key = $2
+    WHERE id = $1
+    RETURNING id, name, short_code, country, city, state_uf, logo_storage_key, is_active
+    `,
+    [clubId, logoStorageKey]
+  );
+  const r2 = res.rows[0];
+  if (!r2) return null;
+  return {
+    id: r2.id,
+    name: r2.name,
+    shortCode: r2.short_code,
+    country: r2.country,
+    city: r2.city,
+    stateUf: r2.state_uf,
+    logoStorageKey: r2.logo_storage_key,
+    isActive: r2.is_active
+  };
 }
 async function listClubInvitations(clubId) {
   const res = await dbQuery(
@@ -179717,6 +179836,88 @@ function sha256Hex(buffer) {
   return import_node_crypto2.default.createHash("sha256").update(buffer).digest("hex");
 }
 
+// server/utils/imageValidation.ts
+var MAX_IMAGE_FILE_BYTES = 2 * 1024 * 1024;
+var MAX_STORED_IMAGE_BYTES = 512 * 1024;
+function detectImageMimeFromBuffer(buf) {
+  if (buf.length >= 8 && buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71 && buf[4] === 13 && buf[5] === 10 && buf[6] === 26 && buf[7] === 10) {
+    return "image/png";
+  }
+  if (buf.length >= 3 && buf[0] === 255 && buf[1] === 216 && buf[2] === 255) {
+    return "image/jpeg";
+  }
+  if (buf.length >= 12 && buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP") {
+    return "image/webp";
+  }
+  return null;
+}
+function bufferToValidatedImageDataUri(buf) {
+  if (!buf || buf.length === 0) {
+    throw new ValidationError("Arquivo de imagem vazio.", "EMPTY_IMAGE_FILE");
+  }
+  if (buf.length > MAX_STORED_IMAGE_BYTES) {
+    throw new ValidationError(
+      "Imagem excede o tamanho m\xE1ximo armazen\xE1vel (512 KB ap\xF3s otimiza\xE7\xE3o). Envie uma foto menor.",
+      "IMAGE_TOO_LARGE"
+    );
+  }
+  const detectedMime = detectImageMimeFromBuffer(buf);
+  if (!detectedMime) {
+    throw new ValidationError(
+      "Formato de imagem inv\xE1lido. Utilize apenas arquivos reais PNG, JPEG ou WebP.",
+      "INVALID_IMAGE_SIGNATURE"
+    );
+  }
+  return `data:${detectedMime};base64,${buf.toString("base64")}`;
+}
+function validateImageStorageValue(rawValue) {
+  if (rawValue === null || rawValue === void 0) return null;
+  const trimmed = rawValue.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("data:")) {
+    const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(trimmed);
+    if (!match) {
+      throw new ValidationError(
+        "Imagem inv\xE1lida. Utilize apenas PNG, JPEG ou WebP em base64.",
+        "INVALID_IMAGE_DATA_URI"
+      );
+    }
+    const declaredMime = match[1].toLowerCase();
+    const base64Body = match[2];
+    const decoded = Buffer.from(base64Body, "base64");
+    if (decoded.length === 0 || decoded.length > MAX_STORED_IMAGE_BYTES) {
+      throw new ValidationError(
+        "Imagem excede o limite permitido de 512 KB.",
+        "IMAGE_TOO_LARGE"
+      );
+    }
+    const detectedMime = detectImageMimeFromBuffer(decoded);
+    if (!detectedMime || detectedMime !== declaredMime) {
+      throw new ValidationError(
+        "Assinatura bin\xE1ria da imagem n\xE3o corresponde ao formato informado.",
+        "INVALID_IMAGE_SIGNATURE"
+      );
+    }
+    return `data:${detectedMime};base64,${decoded.toString("base64")}`;
+  }
+  if (trimmed.startsWith("/assets/") && !trimmed.includes("..") && trimmed.length <= 500) {
+    return trimmed;
+  }
+  if (trimmed.length <= 500) {
+    try {
+      const parsed2 = new URL(trimmed);
+      if (parsed2.protocol === "https:") {
+        return parsed2.toString();
+      }
+    } catch {
+    }
+  }
+  throw new ValidationError(
+    "Refer\xEAncia de imagem inv\xE1lida. Fa\xE7a upload de um arquivo PNG, JPEG ou WebP.",
+    "INVALID_IMAGE_REFERENCE"
+  );
+}
+
 // server/controllers/athletesController.ts
 async function listAthletesHandler(req, res, next) {
   try {
@@ -179761,9 +179962,14 @@ async function getAthleteHandler(req, res, next) {
 }
 async function createAthleteHandler(req, res, next) {
   try {
+    const clubId = req.clubContext.clubId;
+    const validatedPhoto = req.body.photoStorageKey !== void 0 ? validateImageStorageValue(req.body.photoStorageKey) : void 0;
+    const resolvedCategoryId = req.body.primaryCategoryId || await resolveCategoryIdForBirthDate(clubId, req.body.birthDate);
     const created = await createAthlete({
       ...req.body,
-      clubId: req.clubContext.clubId,
+      primaryCategoryId: resolvedCategoryId,
+      photoStorageKey: validatedPhoto ?? null,
+      clubId,
       createdByUserId: req.authUser.id
     });
     await recordAuditTrail(req, {
@@ -179771,7 +179977,11 @@ async function createAthleteHandler(req, res, next) {
       resourceTable: "athletes",
       resourceId: created.id,
       athleteId: created.id,
-      changesJson: { externalCode: created.externalCode, primaryPosition: created.primaryPosition }
+      changesJson: {
+        externalCode: created.externalCode,
+        primaryPosition: created.primaryPosition,
+        primaryCategoryId: created.primaryCategoryId
+      }
     });
     res.status(201).json({ data: created });
   } catch (err) {
@@ -179780,7 +179990,11 @@ async function createAthleteHandler(req, res, next) {
 }
 async function updateAthleteHandler(req, res, next) {
   try {
-    const updated = await updateAthlete(req.params.athleteId, req.clubContext.clubId, req.body);
+    const patch = { ...req.body };
+    if (patch.photoStorageKey !== void 0) {
+      patch.photoStorageKey = validateImageStorageValue(patch.photoStorageKey);
+    }
+    const updated = await updateAthlete(req.params.athleteId, req.clubContext.clubId, patch);
     if (!updated) {
       throw new NotFoundError("Atleta n\xE3o encontrado.", "ATHLETE_NOT_FOUND");
     }
@@ -179790,6 +180004,50 @@ async function updateAthleteHandler(req, res, next) {
       resourceId: updated.id,
       athleteId: updated.id,
       changesJson: { updatedFields: Object.keys(req.body) }
+    });
+    res.status(200).json({ data: updated });
+  } catch (err) {
+    next(err);
+  }
+}
+async function uploadAthletePhotoHandler(req, res, next) {
+  try {
+    if (!req.file) {
+      throw new ValidationError("Selecione uma foto PNG, JPEG ou WebP para o atleta.", "FILE_REQUIRED");
+    }
+    const dataUri = bufferToValidatedImageDataUri(req.file.buffer);
+    const updated = await updateAthlete(req.params.athleteId, req.clubContext.clubId, {
+      photoStorageKey: dataUri
+    });
+    if (!updated) {
+      throw new NotFoundError("Atleta n\xE3o encontrado.", "ATHLETE_NOT_FOUND");
+    }
+    await recordAuditTrail(req, {
+      action: "UPDATE",
+      resourceTable: "athletes",
+      resourceId: updated.id,
+      athleteId: updated.id,
+      changesJson: { updatedPhoto: true, sizeBytes: req.file.size }
+    });
+    res.status(200).json({ data: updated });
+  } catch (err) {
+    next(err);
+  }
+}
+async function deleteAthletePhotoHandler(req, res, next) {
+  try {
+    const updated = await updateAthlete(req.params.athleteId, req.clubContext.clubId, {
+      photoStorageKey: null
+    });
+    if (!updated) {
+      throw new NotFoundError("Atleta n\xE3o encontrado.", "ATHLETE_NOT_FOUND");
+    }
+    await recordAuditTrail(req, {
+      action: "UPDATE",
+      resourceTable: "athletes",
+      resourceId: updated.id,
+      athleteId: updated.id,
+      changesJson: { removedPhoto: true }
     });
     res.status(200).json({ data: updated });
   } catch (err) {
@@ -181052,6 +181310,23 @@ async function updateGrowthAssessment(assessmentId, athleteId, clubId, patch) {
 }
 
 // server/repositories/scoutRepository.ts
+var MATCH_SELECT_COLUMNS = `
+  id, athlete_id, club_id, category_id, team_played_name, match_date, season_year,
+  competition_name, match_context, match_phase, is_knockout, opponent_name,
+  goals_for, goals_against, match_result, is_aggregated, aggregated_match_count,
+  is_wo, wo_reason, minutes_played, is_starter, position_played, scout_rating::TEXT,
+  goals, assists, xg::TEXT, xgot::TEXT, xa::TEXT, shots_total, shots_on_target,
+  touches, chances_created, aerial_duels_won, defensive_actions,
+  dribbles_attempted, dribbles_completed,
+  penalty_goals, npxg::TEXT, headed_shots, passes_completed, passes_attempted,
+  long_passes_completed, long_passes_attempted, line_breaking_passes,
+  big_chances_created, crosses_completed, crosses_attempted,
+  duels_won, duels_attempted, aerial_duels_attempted, touches_in_opp_box,
+  dispossessed, fouls_won, penalties_won, tackles, interceptions, shots_blocked,
+  fouls_committed, ball_recoveries, recoveries_final_third, dribbled_past,
+  clearances, clean_sheets, goals_conceded, xg_conceded::TEXT,
+  yellow_cards, red_cards, notes, source_import_batch_id, created_at
+`;
 function mapMatchRow(r2) {
   return {
     id: r2.id,
@@ -181091,6 +181366,37 @@ function mapMatchRow(r2) {
     defensiveActions: r2.defensive_actions,
     dribblesAttempted: r2.dribbles_attempted,
     dribblesCompleted: r2.dribbles_completed,
+    penaltyGoals: r2.penalty_goals,
+    npxg: r2.npxg !== null ? Number(r2.npxg) : null,
+    headedShots: r2.headed_shots,
+    passesCompleted: r2.passes_completed,
+    passesAttempted: r2.passes_attempted,
+    longPassesCompleted: r2.long_passes_completed,
+    longPassesAttempted: r2.long_passes_attempted,
+    lineBreakingPasses: r2.line_breaking_passes,
+    bigChancesCreated: r2.big_chances_created,
+    crossesCompleted: r2.crosses_completed,
+    crossesAttempted: r2.crosses_attempted,
+    duelsWon: r2.duels_won,
+    duelsAttempted: r2.duels_attempted,
+    aerialDuelsAttempted: r2.aerial_duels_attempted,
+    touchesInOppBox: r2.touches_in_opp_box,
+    dispossessed: r2.dispossessed,
+    foulsWon: r2.fouls_won,
+    penaltiesWon: r2.penalties_won,
+    tackles: r2.tackles,
+    interceptions: r2.interceptions,
+    shotsBlocked: r2.shots_blocked,
+    foulsCommitted: r2.fouls_committed,
+    ballRecoveries: r2.ball_recoveries,
+    recoveriesFinalThird: r2.recoveries_final_third,
+    dribbledPast: r2.dribbled_past,
+    clearances: r2.clearances,
+    cleanSheets: r2.clean_sheets,
+    goalsConceded: r2.goals_conceded,
+    xgConceded: r2.xg_conceded !== null ? Number(r2.xg_conceded) : null,
+    yellowCards: r2.yellow_cards,
+    redCards: r2.red_cards,
     notes: r2.notes,
     sourceImportBatchId: r2.source_import_batch_id,
     createdAt: r2.created_at.toISOString()
@@ -181152,14 +181458,7 @@ async function listMatchesScout(filter, pagination) {
   const dataParams = [...params, pagination.limit, pagination.offset];
   const rowsRes = await dbQuery(
     `
-    SELECT
-      id, athlete_id, club_id, category_id, team_played_name, match_date, season_year,
-      competition_name, match_context, match_phase, is_knockout, opponent_name,
-      goals_for, goals_against, match_result, is_aggregated, aggregated_match_count,
-      is_wo, wo_reason, minutes_played, is_starter, position_played, scout_rating::TEXT,
-      goals, assists, xg::TEXT, xgot::TEXT, xa::TEXT, shots_total, shots_on_target,
-      touches, chances_created, aerial_duels_won, defensive_actions,
-      dribbles_attempted, dribbles_completed, notes, source_import_batch_id, created_at
+    SELECT ${MATCH_SELECT_COLUMNS}
     FROM public.matches_scout
     WHERE ${whereClause}
     ORDER BY match_date DESC, created_at DESC
@@ -181172,14 +181471,7 @@ async function listMatchesScout(filter, pagination) {
 async function findMatchScoutById(matchId, clubId) {
   const res = await dbQuery(
     `
-    SELECT
-      id, athlete_id, club_id, category_id, team_played_name, match_date, season_year,
-      competition_name, match_context, match_phase, is_knockout, opponent_name,
-      goals_for, goals_against, match_result, is_aggregated, aggregated_match_count,
-      is_wo, wo_reason, minutes_played, is_starter, position_played, scout_rating::TEXT,
-      goals, assists, xg::TEXT, xgot::TEXT, xa::TEXT, shots_total, shots_on_target,
-      touches, chances_created, aerial_duels_won, defensive_actions,
-      dribbles_attempted, dribbles_completed, notes, source_import_batch_id, created_at
+    SELECT ${MATCH_SELECT_COLUMNS}
     FROM public.matches_scout
     WHERE id = $1 AND club_id = $2
     LIMIT 1
@@ -181201,7 +181493,16 @@ async function createMatchScout(input2, client) {
       is_wo, wo_reason, minutes_played, is_starter, position_played, scout_rating,
       goals, assists, xg, xgot, xa, shots_total, shots_on_target,
       touches, chances_created, aerial_duels_won, defensive_actions,
-      dribbles_attempted, dribbles_completed, notes, source_import_batch_id, recorded_by_user_id
+      dribbles_attempted, dribbles_completed,
+      penalty_goals, npxg, headed_shots, passes_completed, passes_attempted,
+      long_passes_completed, long_passes_attempted, line_breaking_passes,
+      big_chances_created, crosses_completed, crosses_attempted,
+      duels_won, duels_attempted, aerial_duels_attempted, touches_in_opp_box,
+      dispossessed, fouls_won, penalties_won, tackles, interceptions, shots_blocked,
+      fouls_committed, ball_recoveries, recoveries_final_third, dribbled_past,
+      clearances, clean_sheets, goals_conceded, xg_conceded,
+      yellow_cards, red_cards,
+      notes, source_import_batch_id, recorded_by_user_id
     )
     VALUES (
       $1, $2, $3, $4, $5::DATE, $6,
@@ -181210,7 +181511,16 @@ async function createMatchScout(input2, client) {
       $17, $18, $19, $20, $21::public.tactical_position, $22,
       $23, $24, $25, $26, $27, $28, $29,
       $30, $31, $32, $33,
-      $34, $35, $36, $37, $38
+      $34, $35,
+      $36, $37, $38, $39, $40,
+      $41, $42, $43,
+      $44, $45, $46,
+      $47, $48, $49, $50,
+      $51, $52, $53, $54, $55, $56,
+      $57, $58, $59, $60,
+      $61, $62, $63, $64,
+      $65, $66,
+      $67, $68, $69
     )
     RETURNING id
     `,
@@ -181250,6 +181560,37 @@ async function createMatchScout(input2, client) {
       input2.defensiveActions ?? null,
       input2.dribblesAttempted ?? null,
       input2.dribblesCompleted ?? null,
+      input2.penaltyGoals ?? null,
+      input2.npxg ?? null,
+      input2.headedShots ?? null,
+      input2.passesCompleted ?? null,
+      input2.passesAttempted ?? null,
+      input2.longPassesCompleted ?? null,
+      input2.longPassesAttempted ?? null,
+      input2.lineBreakingPasses ?? null,
+      input2.bigChancesCreated ?? null,
+      input2.crossesCompleted ?? null,
+      input2.crossesAttempted ?? null,
+      input2.duelsWon ?? null,
+      input2.duelsAttempted ?? null,
+      input2.aerialDuelsAttempted ?? null,
+      input2.touchesInOppBox ?? null,
+      input2.dispossessed ?? null,
+      input2.foulsWon ?? null,
+      input2.penaltiesWon ?? null,
+      input2.tackles ?? null,
+      input2.interceptions ?? null,
+      input2.shotsBlocked ?? null,
+      input2.foulsCommitted ?? null,
+      input2.ballRecoveries ?? null,
+      input2.recoveriesFinalThird ?? null,
+      input2.dribbledPast ?? null,
+      input2.clearances ?? null,
+      input2.cleanSheets ?? null,
+      input2.goalsConceded ?? null,
+      input2.xgConceded ?? null,
+      input2.yellowCards ?? null,
+      input2.redCards ?? null,
       input2.notes ?? null,
       input2.sourceImportBatchId ?? null,
       input2.recordedByUserId ?? null
@@ -181257,6 +181598,98 @@ async function createMatchScout(input2, client) {
     client
   );
   return { id: res.rows[0].id };
+}
+async function updateMatchScout(matchId, clubId, patch) {
+  const fieldMap = [
+    ["categoryId", "category_id"],
+    ["teamPlayedName", "team_played_name"],
+    ["matchDate", "match_date", "::DATE"],
+    ["seasonYear", "season_year"],
+    ["competitionName", "competition_name"],
+    ["matchContext", "match_context", "::public.match_context"],
+    ["matchPhase", "match_phase", "::public.match_phase"],
+    ["isKnockout", "is_knockout"],
+    ["opponentName", "opponent_name"],
+    ["goalsFor", "goals_for"],
+    ["goalsAgainst", "goals_against"],
+    ["matchResult", "match_result", "::public.match_outcome"],
+    ["isAggregated", "is_aggregated"],
+    ["aggregatedMatchCount", "aggregated_match_count"],
+    ["isWo", "is_wo"],
+    ["woReason", "wo_reason"],
+    ["minutesPlayed", "minutes_played"],
+    ["isStarter", "is_starter"],
+    ["positionPlayed", "position_played", "::public.tactical_position"],
+    ["scoutRating", "scout_rating"],
+    ["goals", "goals"],
+    ["assists", "assists"],
+    ["xg", "xg"],
+    ["xgot", "xgot"],
+    ["xa", "xa"],
+    ["shotsTotal", "shots_total"],
+    ["shotsOnTarget", "shots_on_target"],
+    ["touches", "touches"],
+    ["chancesCreated", "chances_created"],
+    ["aerialDuelsWon", "aerial_duels_won"],
+    ["defensiveActions", "defensive_actions"],
+    ["dribblesAttempted", "dribbles_attempted"],
+    ["dribblesCompleted", "dribbles_completed"],
+    ["penaltyGoals", "penalty_goals"],
+    ["npxg", "npxg"],
+    ["headedShots", "headed_shots"],
+    ["passesCompleted", "passes_completed"],
+    ["passesAttempted", "passes_attempted"],
+    ["longPassesCompleted", "long_passes_completed"],
+    ["longPassesAttempted", "long_passes_attempted"],
+    ["lineBreakingPasses", "line_breaking_passes"],
+    ["bigChancesCreated", "big_chances_created"],
+    ["crossesCompleted", "crosses_completed"],
+    ["crossesAttempted", "crosses_attempted"],
+    ["duelsWon", "duels_won"],
+    ["duelsAttempted", "duels_attempted"],
+    ["aerialDuelsAttempted", "aerial_duels_attempted"],
+    ["touchesInOppBox", "touches_in_opp_box"],
+    ["dispossessed", "dispossessed"],
+    ["foulsWon", "fouls_won"],
+    ["penaltiesWon", "penalties_won"],
+    ["tackles", "tackles"],
+    ["interceptions", "interceptions"],
+    ["shotsBlocked", "shots_blocked"],
+    ["foulsCommitted", "fouls_committed"],
+    ["ballRecoveries", "ball_recoveries"],
+    ["recoveriesFinalThird", "recoveries_final_third"],
+    ["dribbledPast", "dribbled_past"],
+    ["clearances", "clearances"],
+    ["cleanSheets", "clean_sheets"],
+    ["goalsConceded", "goals_conceded"],
+    ["xgConceded", "xg_conceded"],
+    ["yellowCards", "yellow_cards"],
+    ["redCards", "red_cards"],
+    ["notes", "notes"]
+  ];
+  const sets = [];
+  const params = [];
+  for (const [key, col, cast] of fieldMap) {
+    if (patch[key] !== void 0) {
+      params.push(patch[key]);
+      sets.push(`${col} = $${params.length}${cast ?? ""}`);
+    }
+  }
+  if (sets.length === 0) {
+    return findMatchScoutById(matchId, clubId);
+  }
+  params.push(matchId, clubId);
+  const res = await dbQuery(
+    `
+    UPDATE public.matches_scout
+    SET ${sets.join(", ")}
+    WHERE id = $${params.length - 1} AND club_id = $${params.length}
+    RETURNING id
+    `,
+    params
+  );
+  if (!res.rows[0]) return null;
+  return findMatchScoutById(matchId, clubId);
 }
 async function deleteMatchScout(matchId, clubId) {
   const res = await dbQuery(
@@ -181341,16 +181774,471 @@ async function deleteFinishingEvent(eventId, matchScoutId) {
   );
   return (res.rowCount ?? 0) > 0;
 }
+var SEASON_AGG_SELECT_COLUMNS = `
+  ms.athlete_id,
+  COUNT(*)::TEXT AS entries_count,
+  COALESCE(SUM(ms.minutes_played), 0)::TEXT AS minutes_played,
+  COALESCE(SUM(ms.goals), 0)::TEXT AS goals,
+  COALESCE(SUM(ms.assists), 0)::TEXT AS assists,
+  SUM(ms.xg)::TEXT AS xg_sum,
+  SUM(ms.xgot)::TEXT AS xgot_sum,
+  SUM(ms.xa)::TEXT AS xa_sum,
+  COALESCE(SUM(ms.shots_total), 0)::TEXT AS shots_total,
+  COALESCE(SUM(ms.shots_on_target), 0)::TEXT AS shots_on_target,
+  SUM(ms.touches)::TEXT AS touches_sum,
+  SUM(ms.chances_created)::TEXT AS chances_created_sum,
+  SUM(ms.aerial_duels_won)::TEXT AS aerial_duels_won_sum,
+  SUM(ms.defensive_actions)::TEXT AS defensive_actions_sum,
+  SUM(ms.dribbles_attempted)::TEXT AS dribbles_attempted_sum,
+  SUM(ms.dribbles_completed)::TEXT AS dribbles_completed_sum,
+  SUM(ms.penalty_goals)::TEXT AS penalty_goals_sum,
+  SUM(ms.npxg)::TEXT AS npxg_sum,
+  SUM(ms.headed_shots)::TEXT AS headed_shots_sum,
+  SUM(ms.passes_completed)::TEXT AS passes_completed_sum,
+  SUM(ms.passes_attempted)::TEXT AS passes_attempted_sum,
+  SUM(ms.long_passes_completed)::TEXT AS long_passes_completed_sum,
+  SUM(ms.long_passes_attempted)::TEXT AS long_passes_attempted_sum,
+  SUM(ms.line_breaking_passes)::TEXT AS line_breaking_passes_sum,
+  SUM(ms.big_chances_created)::TEXT AS big_chances_created_sum,
+  SUM(ms.crosses_completed)::TEXT AS crosses_completed_sum,
+  SUM(ms.crosses_attempted)::TEXT AS crosses_attempted_sum,
+  SUM(ms.duels_won)::TEXT AS duels_won_sum,
+  SUM(ms.duels_attempted)::TEXT AS duels_attempted_sum,
+  SUM(ms.aerial_duels_attempted)::TEXT AS aerial_duels_attempted_sum,
+  SUM(ms.touches_in_opp_box)::TEXT AS touches_in_opp_box_sum,
+  SUM(ms.dispossessed)::TEXT AS dispossessed_sum,
+  SUM(ms.fouls_won)::TEXT AS fouls_won_sum,
+  SUM(ms.penalties_won)::TEXT AS penalties_won_sum,
+  SUM(ms.tackles)::TEXT AS tackles_sum,
+  SUM(ms.interceptions)::TEXT AS interceptions_sum,
+  SUM(ms.shots_blocked)::TEXT AS shots_blocked_sum,
+  SUM(ms.fouls_committed)::TEXT AS fouls_committed_sum,
+  SUM(ms.ball_recoveries)::TEXT AS ball_recoveries_sum,
+  SUM(ms.recoveries_final_third)::TEXT AS recoveries_final_third_sum,
+  SUM(ms.dribbled_past)::TEXT AS dribbled_past_sum,
+  SUM(ms.clearances)::TEXT AS clearances_sum,
+  SUM(ms.clean_sheets)::TEXT AS clean_sheets_sum,
+  SUM(ms.goals_conceded)::TEXT AS goals_conceded_sum,
+  SUM(ms.xg_conceded)::TEXT AS xg_conceded_sum,
+  SUM(ms.yellow_cards)::TEXT AS yellow_cards_sum,
+  SUM(ms.red_cards)::TEXT AS red_cards_sum
+`;
+function toNumOrNull(val) {
+  if (val === null || val === void 0) return null;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : null;
+}
+function buildRate(row, spec) {
+  const total = spec.extractTotal(row);
+  if (total === null) {
+    return { total: null, per90: null, rankValue: null };
+  }
+  const minutes = Number(row.minutes_played || 0);
+  if (spec.isPct) {
+    return {
+      total: Number(total.toFixed(1)),
+      per90: Number(total.toFixed(1)),
+      rankValue: minutes > 0 ? total : null
+    };
+  }
+  const per90 = minutes > 0 ? Number((total / minutes * 90).toFixed(2)) : null;
+  return {
+    total: spec.format === "decimal2" ? Number(total.toFixed(2)) : Math.round(total),
+    per90,
+    rankValue: per90
+  };
+}
+function computePct(numStr, denStr) {
+  const num = toNumOrNull(numStr);
+  const den = toNumOrNull(denStr);
+  if (num === null || den === null || den <= 0) return null;
+  return Math.min(100, num / den * 100);
+}
+var SEASON_METRIC_GROUPS = [
+  {
+    key: "lances",
+    label: "Lances",
+    metrics: [
+      {
+        key: "goals",
+        label: "Gols",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => Number(r2.entries_count) > 0 ? Number(r2.goals) : null
+      },
+      {
+        key: "xg",
+        label: "Gols esperados (xG)",
+        format: "decimal2",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.xg_sum)
+      },
+      {
+        key: "xgot",
+        label: "xG no alvo (xGOT)",
+        format: "decimal2",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.xgot_sum)
+      },
+      {
+        key: "penaltyGoals",
+        label: "Gols de p\xEAnalti",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.penalty_goals_sum)
+      },
+      {
+        key: "npxg",
+        label: "xG sem p\xEAnaltis",
+        format: "decimal2",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.npxg_sum)
+      },
+      {
+        key: "shotsTotal",
+        label: "Chutes",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => Number(r2.entries_count) > 0 ? Number(r2.shots_total) : null
+      },
+      {
+        key: "shotsOnTarget",
+        label: "Finaliza\xE7\xF5es no gol",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => Number(r2.entries_count) > 0 ? Number(r2.shots_on_target) : null
+      },
+      {
+        key: "headedShots",
+        label: "Finaliza\xE7\xF5es de cabe\xE7a",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.headed_shots_sum)
+      }
+    ]
+  },
+  {
+    key: "passes",
+    label: "Passes",
+    metrics: [
+      {
+        key: "assists",
+        label: "Assist\xEAncias",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => Number(r2.entries_count) > 0 ? Number(r2.assists) : null
+      },
+      {
+        key: "xa",
+        label: "Assist\xEAncias esperadas (xA)",
+        format: "decimal2",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.xa_sum)
+      },
+      {
+        key: "passesCompleted",
+        label: "Passes bem-sucedidos",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.passes_completed_sum)
+      },
+      {
+        key: "passesAccuracyPct",
+        label: "Passes bem-sucedidos %",
+        format: "pct1",
+        higherIsBetter: true,
+        isPct: true,
+        extractTotal: (r2) => computePct(r2.passes_completed_sum, r2.passes_attempted_sum)
+      },
+      {
+        key: "longPassesCompleted",
+        label: "Passes longos certos",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.long_passes_completed_sum)
+      },
+      {
+        key: "longPassesAccuracyPct",
+        label: "Passes longos certos %",
+        format: "pct1",
+        higherIsBetter: true,
+        isPct: true,
+        extractTotal: (r2) => computePct(r2.long_passes_completed_sum, r2.long_passes_attempted_sum)
+      },
+      {
+        key: "lineBreakingPasses",
+        label: "Passes que quebram linhas",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.line_breaking_passes_sum)
+      },
+      {
+        key: "chancesCreated",
+        label: "Chances criadas",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.chances_created_sum)
+      },
+      {
+        key: "bigChancesCreated",
+        label: "Grandes chances criadas",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.big_chances_created_sum)
+      },
+      {
+        key: "crossesCompleted",
+        label: "Cruzamentos bem-sucedidos",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.crosses_completed_sum)
+      },
+      {
+        key: "crossesAccuracyPct",
+        label: "Cruzamentos bem-sucedidos %",
+        format: "pct1",
+        higherIsBetter: true,
+        isPct: true,
+        extractTotal: (r2) => computePct(r2.crosses_completed_sum, r2.crosses_attempted_sum)
+      }
+    ]
+  },
+  {
+    key: "posse",
+    label: "Posse",
+    metrics: [
+      {
+        key: "dribblesCompleted",
+        label: "Dribles certos",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.dribbles_completed_sum)
+      },
+      {
+        key: "dribblesSuccessPct",
+        label: "Dribles certos %",
+        format: "pct1",
+        higherIsBetter: true,
+        isPct: true,
+        extractTotal: (r2) => computePct(r2.dribbles_completed_sum, r2.dribbles_attempted_sum)
+      },
+      {
+        key: "duelsWon",
+        label: "Disputas ganhas",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.duels_won_sum)
+      },
+      {
+        key: "duelsWonPct",
+        label: "Disputas ganhas %",
+        format: "pct1",
+        higherIsBetter: true,
+        isPct: true,
+        extractTotal: (r2) => computePct(r2.duels_won_sum, r2.duels_attempted_sum)
+      },
+      {
+        key: "aerialDuelsWon",
+        label: "Disputas a\xE9reas vencidas",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.aerial_duels_won_sum)
+      },
+      {
+        key: "aerialDuelsWonPct",
+        label: "Duelos a\xE9reos vencidos %",
+        format: "pct1",
+        higherIsBetter: true,
+        isPct: true,
+        extractTotal: (r2) => computePct(r2.aerial_duels_won_sum, r2.aerial_duels_attempted_sum)
+      },
+      {
+        key: "touches",
+        label: "Toques",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.touches_sum)
+      },
+      {
+        key: "touchesInOppBox",
+        label: "Toques na \xE1rea advers\xE1ria",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.touches_in_opp_box_sum)
+      },
+      {
+        key: "dispossessed",
+        label: "Bolas roubadas",
+        format: "int",
+        higherIsBetter: false,
+        extractTotal: (r2) => toNumOrNull(r2.dispossessed_sum)
+      },
+      {
+        key: "foulsWon",
+        label: "Faltas sofridas",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.fouls_won_sum)
+      },
+      {
+        key: "penaltiesWon",
+        label: "P\xEAnaltis sofridos",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.penalties_won_sum)
+      }
+    ]
+  },
+  {
+    key: "defesa",
+    label: "Defesa",
+    metrics: [
+      {
+        key: "defensiveActions",
+        label: "A\xE7\xF5es defensivas",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.defensive_actions_sum)
+      },
+      {
+        key: "tackles",
+        label: "Desarmes",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.tackles_sum)
+      },
+      {
+        key: "interceptions",
+        label: "Intercep\xE7\xF5es",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.interceptions_sum)
+      },
+      {
+        key: "shotsBlocked",
+        label: "Chutes bloqueados",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.shots_blocked_sum)
+      },
+      {
+        key: "foulsCommitted",
+        label: "Faltas",
+        format: "int",
+        higherIsBetter: false,
+        extractTotal: (r2) => toNumOrNull(r2.fouls_committed_sum)
+      },
+      {
+        key: "ballRecoveries",
+        label: "Recup. posse de bola",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.ball_recoveries_sum)
+      },
+      {
+        key: "recoveriesFinalThird",
+        label: "Posse recuperada no ter\xE7o final",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.recoveries_final_third_sum)
+      },
+      {
+        key: "dribbledPast",
+        label: "Dribles sofridos",
+        format: "int",
+        higherIsBetter: false,
+        extractTotal: (r2) => toNumOrNull(r2.dribbled_past_sum)
+      },
+      {
+        key: "clearances",
+        label: "Bolas afastadas",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.clearances_sum)
+      },
+      {
+        key: "cleanSheets",
+        label: "Jogos sem sofrer gols",
+        format: "int",
+        higherIsBetter: true,
+        extractTotal: (r2) => toNumOrNull(r2.clean_sheets_sum)
+      },
+      {
+        key: "goalsConceded",
+        label: "Gols sofridos (em campo)",
+        format: "int",
+        higherIsBetter: false,
+        extractTotal: (r2) => toNumOrNull(r2.goals_conceded_sum)
+      },
+      {
+        key: "xgConceded",
+        label: "xG contra enquanto em campo",
+        format: "decimal2",
+        higherIsBetter: false,
+        extractTotal: (r2) => toNumOrNull(r2.xg_conceded_sum)
+      }
+    ]
+  },
+  {
+    key: "disciplina",
+    label: "Disciplina",
+    metrics: [
+      {
+        key: "yellowCards",
+        label: "Cart\xF5es amarelos",
+        format: "int",
+        higherIsBetter: false,
+        extractTotal: (r2) => toNumOrNull(r2.yellow_cards_sum)
+      },
+      {
+        key: "redCards",
+        label: "Cart\xF5es vermelhos",
+        format: "int",
+        higherIsBetter: false,
+        extractTotal: (r2) => toNumOrNull(r2.red_cards_sum)
+      }
+    ]
+  }
+];
+function computePositionPercentile(targetRankValue, peerRows, spec) {
+  if (targetRankValue === null) return null;
+  const eligibleValues = [];
+  for (const peer of peerRows) {
+    const { rankValue } = buildRate(peer, spec);
+    if (rankValue !== null) {
+      eligibleValues.push(rankValue);
+    }
+  }
+  const n = eligibleValues.length;
+  if (n < 2) return null;
+  let strictlyBetterCount = 0;
+  let equalCount = 0;
+  for (const v of eligibleValues) {
+    if (Math.abs(v - targetRankValue) < 1e-9) {
+      equalCount += 1;
+    } else if (spec.higherIsBetter ? v < targetRankValue : v > targetRankValue) {
+      strictlyBetterCount += 1;
+    }
+  }
+  const rawPct = (strictlyBetterCount + 0.5 * Math.max(0, equalCount - 1)) / (n - 1) * 100;
+  return Math.max(0, Math.min(100, Math.round(rawPct)));
+}
 async function getAthleteScoutMetrics(athleteId, clubId, filters) {
   const conditions = ["ms.athlete_id = $1", "ms.club_id = $2"];
   const params = [athleteId, clubId];
+  const peerConditions = ["ms.club_id = $1", "a.is_active = TRUE"];
+  const peerParams = [clubId];
   if (filters?.seasonYear !== void 0) {
     params.push(filters.seasonYear);
     conditions.push(`ms.season_year = $${params.length}`);
+    peerParams.push(filters.seasonYear);
+    peerConditions.push(`ms.season_year = $${peerParams.length}`);
   }
   if (filters?.categoryId) {
     params.push(filters.categoryId);
     conditions.push(`ms.category_id = $${params.length}`);
+    peerParams.push(filters.categoryId);
+    peerConditions.push(`ms.category_id = $${peerParams.length}`);
   }
   if (filters?.teamPlayedName) {
     params.push(filters.teamPlayedName);
@@ -181359,62 +182247,171 @@ async function getAthleteScoutMetrics(athleteId, clubId, filters) {
   if (filters?.competitionName) {
     params.push(filters.competitionName);
     conditions.push(`ms.competition_name = $${params.length}`);
+    peerParams.push(filters.competitionName);
+    peerConditions.push(`ms.competition_name = $${peerParams.length}`);
   }
   if (filters?.matchContext) {
     params.push(filters.matchContext);
     conditions.push(`ms.match_context = $${params.length}::public.match_context`);
+    peerParams.push(filters.matchContext);
+    peerConditions.push(`ms.match_context = $${peerParams.length}::public.match_context`);
   }
   if (filters?.isKnockout !== void 0) {
     params.push(filters.isKnockout);
     conditions.push(`ms.is_knockout = $${params.length}`);
+    peerParams.push(filters.isKnockout);
+    peerConditions.push(`ms.is_knockout = $${peerParams.length}`);
   }
   if (filters?.fromDate) {
     params.push(filters.fromDate);
     conditions.push(`ms.match_date >= $${params.length}::DATE`);
+    peerParams.push(filters.fromDate);
+    peerConditions.push(`ms.match_date >= $${peerParams.length}::DATE`);
   }
   if (filters?.toDate) {
     params.push(filters.toDate);
     conditions.push(`ms.match_date <= $${params.length}::DATE`);
+    peerParams.push(filters.toDate);
+    peerConditions.push(`ms.match_date <= $${peerParams.length}::DATE`);
   }
   const whereClause = conditions.join(" AND ");
-  const summaryRes = await dbQuery(
-    `
-    SELECT
-      COUNT(*)::TEXT AS scout_entries_count,
-      COALESCE(SUM(ms.aggregated_match_count) FILTER (WHERE ms.is_wo = FALSE), 0)::TEXT AS real_matches_played,
-      COUNT(*) FILTER (WHERE ms.is_aggregated = TRUE)::TEXT AS aggregated_entries_count,
-      COUNT(*) FILTER (WHERE ms.is_wo = TRUE)::TEXT AS wo_entries_count,
-      COALESCE(SUM(ms.minutes_played), 0)::TEXT AS minutes_played,
-      COALESCE(SUM(ms.goals), 0)::TEXT AS goals,
-      COALESCE(SUM(ms.assists), 0)::TEXT AS assists,
-      COUNT(*) FILTER (WHERE ms.match_result = 'V' AND ms.is_wo = FALSE)::TEXT AS wins_with_score,
-      COUNT(*) FILTER (WHERE ms.match_result = 'E' AND ms.is_wo = FALSE)::TEXT AS draws_with_score,
-      COUNT(*) FILTER (WHERE ms.match_result = 'D' AND ms.is_wo = FALSE)::TEXT AS losses_with_score,
-      CASE
-        WHEN COUNT(*) FILTER (WHERE ms.match_result IN ('V', 'E', 'D') AND ms.is_wo = FALSE) > 0
-        THEN ROUND(
-          (
+  const [summaryRes, targetSeasonRes, athletePosRes] = await Promise.all([
+    dbQuery(
+      `
+      SELECT
+        COUNT(*)::TEXT AS scout_entries_count,
+        COALESCE(SUM(ms.aggregated_match_count) FILTER (WHERE ms.is_wo = FALSE), 0)::TEXT AS real_matches_played,
+        COUNT(*) FILTER (WHERE ms.is_aggregated = TRUE)::TEXT AS aggregated_entries_count,
+        COUNT(*) FILTER (WHERE ms.is_wo = TRUE)::TEXT AS wo_entries_count,
+        COALESCE(SUM(ms.minutes_played), 0)::TEXT AS minutes_played,
+        COALESCE(SUM(ms.goals), 0)::TEXT AS goals,
+        COALESCE(SUM(ms.assists), 0)::TEXT AS assists,
+        COUNT(*) FILTER (WHERE ms.match_result = 'V' AND ms.is_wo = FALSE)::TEXT AS wins_with_score,
+        COUNT(*) FILTER (WHERE ms.match_result = 'E' AND ms.is_wo = FALSE)::TEXT AS draws_with_score,
+        COUNT(*) FILTER (WHERE ms.match_result = 'D' AND ms.is_wo = FALSE)::TEXT AS losses_with_score,
+        CASE
+          WHEN COUNT(*) FILTER (WHERE ms.match_result IN ('V', 'E', 'D') AND ms.is_wo = FALSE) > 0
+          THEN ROUND(
             (
-              COUNT(*) FILTER (WHERE ms.match_result = 'V' AND ms.is_wo = FALSE) * 3.0 +
-              COUNT(*) FILTER (WHERE ms.match_result = 'E' AND ms.is_wo = FALSE) * 1.0
-            ) /
-            (COUNT(*) FILTER (WHERE ms.match_result IN ('V', 'E', 'D') AND ms.is_wo = FALSE) * 3.0)
-          ) * 100.0,
-          1
-        )::TEXT
-        ELSE NULL
-      END AS points_efficiency_pct,
-      ROUND(AVG(ms.scout_rating) FILTER (WHERE ms.scout_rating IS NOT NULL), 2)::TEXT AS avg_scout_rating,
-      COALESCE(SUM(ms.xg), 0)::TEXT AS total_xg,
-      COALESCE(SUM(ms.xgot), 0)::TEXT AS total_xgot,
-      COALESCE(SUM(ms.xa), 0)::TEXT AS total_xa,
-      COALESCE(SUM(ms.shots_total), 0)::TEXT AS shots_total,
-      COALESCE(SUM(ms.shots_on_target), 0)::TEXT AS shots_on_target
-    FROM public.matches_scout ms
-    WHERE ${whereClause}
-    `,
-    params
-  );
+              (
+                COUNT(*) FILTER (WHERE ms.match_result = 'V' AND ms.is_wo = FALSE) * 3.0 +
+                COUNT(*) FILTER (WHERE ms.match_result = 'E' AND ms.is_wo = FALSE) * 1.0
+              ) /
+              (COUNT(*) FILTER (WHERE ms.match_result IN ('V', 'E', 'D') AND ms.is_wo = FALSE) * 3.0)
+            ) * 100.0,
+            1
+          )::TEXT
+          ELSE NULL
+        END AS points_efficiency_pct,
+        ROUND(AVG(ms.scout_rating) FILTER (WHERE ms.scout_rating IS NOT NULL), 2)::TEXT AS avg_scout_rating,
+        COALESCE(SUM(ms.xg), 0)::TEXT AS total_xg,
+        COALESCE(SUM(ms.xgot), 0)::TEXT AS total_xgot,
+        COALESCE(SUM(ms.xa), 0)::TEXT AS total_xa,
+        COALESCE(SUM(ms.shots_total), 0)::TEXT AS shots_total,
+        COALESCE(SUM(ms.shots_on_target), 0)::TEXT AS shots_on_target
+      FROM public.matches_scout ms
+      WHERE ${whereClause}
+      `,
+      params
+    ),
+    dbQuery(
+      `
+      SELECT ${SEASON_AGG_SELECT_COLUMNS}
+      FROM public.matches_scout ms
+      WHERE ${whereClause}
+      GROUP BY ms.athlete_id
+      `,
+      params
+    ),
+    dbQuery(
+      `SELECT primary_position FROM public.athletes WHERE id = $1 AND club_id = $2 LIMIT 1`,
+      [athleteId, clubId]
+    )
+  ]);
+  const targetPosition = athletePosRes.rows[0]?.primary_position ?? null;
+  let peerRows = [];
+  if (targetPosition) {
+    peerParams.push(targetPosition);
+    peerConditions.push(`a.primary_position = $${peerParams.length}::public.tactical_position`);
+    const peerRes = await dbQuery(
+      `
+      SELECT ${SEASON_AGG_SELECT_COLUMNS}
+      FROM public.matches_scout ms
+      JOIN public.athletes a ON a.id = ms.athlete_id
+      WHERE ${peerConditions.join(" AND ")}
+      GROUP BY ms.athlete_id
+      HAVING COALESCE(SUM(ms.minutes_played), 0) > 0
+      `,
+      peerParams
+    );
+    peerRows = peerRes.rows;
+  }
+  const targetSeasonRow = targetSeasonRes.rows[0] ?? {
+    athlete_id: athleteId,
+    entries_count: "0",
+    minutes_played: "0",
+    goals: "0",
+    assists: "0",
+    xg_sum: null,
+    xgot_sum: null,
+    xa_sum: null,
+    shots_total: "0",
+    shots_on_target: "0",
+    touches_sum: null,
+    chances_created_sum: null,
+    aerial_duels_won_sum: null,
+    defensive_actions_sum: null,
+    dribbles_attempted_sum: null,
+    dribbles_completed_sum: null,
+    penalty_goals_sum: null,
+    npxg_sum: null,
+    headed_shots_sum: null,
+    passes_completed_sum: null,
+    passes_attempted_sum: null,
+    long_passes_completed_sum: null,
+    long_passes_attempted_sum: null,
+    line_breaking_passes_sum: null,
+    big_chances_created_sum: null,
+    crosses_completed_sum: null,
+    crosses_attempted_sum: null,
+    duels_won_sum: null,
+    duels_attempted_sum: null,
+    aerial_duels_attempted_sum: null,
+    touches_in_opp_box_sum: null,
+    dispossessed_sum: null,
+    fouls_won_sum: null,
+    penalties_won_sum: null,
+    tackles_sum: null,
+    interceptions_sum: null,
+    shots_blocked_sum: null,
+    fouls_committed_sum: null,
+    ball_recoveries_sum: null,
+    recoveries_final_third_sum: null,
+    dribbled_past_sum: null,
+    clearances_sum: null,
+    clean_sheets_sum: null,
+    goals_conceded_sum: null,
+    xg_conceded_sum: null,
+    yellow_cards_sum: null,
+    red_cards_sum: null
+  };
+  const seasonPerformanceGroups = SEASON_METRIC_GROUPS.map((group) => ({
+    key: group.key,
+    label: group.label,
+    metrics: group.metrics.map((spec) => {
+      const { total, per90, rankValue } = buildRate(targetSeasonRow, spec);
+      const percentile = computePositionPercentile(rankValue, peerRows, spec);
+      return {
+        key: spec.key,
+        label: spec.label,
+        format: spec.format,
+        higherIsBetter: spec.higherIsBetter,
+        totalValue: total,
+        per90Value: per90,
+        percentile
+      };
+    })
+  }));
   const s2 = summaryRes.rows[0];
   const shotsTotal = Number(s2?.shots_total ?? 0);
   const shotsOnTarget = Number(s2?.shots_on_target ?? 0);
@@ -181559,6 +182556,7 @@ async function getAthleteScoutMetrics(athleteId, clubId, filters) {
     )
   ]);
   const facets = facetsRes.rows[0];
+  const minutesPlayed = Number(s2?.minutes_played ?? 0);
   return {
     athleteId,
     seasonYear: filters?.seasonYear ?? null,
@@ -181566,7 +182564,7 @@ async function getAthleteScoutMetrics(athleteId, clubId, filters) {
     realMatchesPlayed: Number(s2?.real_matches_played ?? 0),
     aggregatedEntriesCount: Number(s2?.aggregated_entries_count ?? 0),
     woEntriesCount: Number(s2?.wo_entries_count ?? 0),
-    minutesPlayed: Number(s2?.minutes_played ?? 0),
+    minutesPlayed,
     goals,
     assists,
     goalContributions: goals + assists,
@@ -181584,6 +182582,14 @@ async function getAthleteScoutMetrics(athleteId, clubId, filters) {
     availableTeams: facets?.teams ?? [],
     availableCompetitions: facets?.competitions ?? [],
     availableSeasons: facets?.seasons ?? [],
+    seasonPerformance: {
+      seasonYear: filters?.seasonYear ?? null,
+      competitionName: filters?.competitionName ?? null,
+      position: targetPosition,
+      minutesPlayed,
+      peerCount: peerRows.length,
+      groups: seasonPerformanceGroups
+    },
     byTeam: byTeamRes.rows.map((r2) => {
       const m2 = Number(r2.matches_played);
       const g = Number(r2.goals);
@@ -181803,7 +182809,8 @@ var createOnboardingClubSchema = external_exports.object({
   shortCode: external_exports.string().trim().min(2).max(12).regex(/^[A-Za-z0-9_-]+$/, "Sigla deve conter apenas letras, n\xFAmeros, h\xEDfen ou underscore."),
   country: external_exports.string().trim().min(2).max(80).default("Brasil"),
   city: external_exports.string().trim().max(100).nullable().optional().default(null),
-  stateUf: external_exports.string().trim().max(4).nullable().optional().default(null)
+  stateUf: external_exports.string().trim().max(4).nullable().optional().default(null),
+  logoStorageKey: external_exports.string().trim().max(72e4).nullable().optional().default(null)
 });
 var createInvitationSchema = external_exports.object({
   email: external_exports.string().trim().email("Informe um e-mail v\xE1lido.").max(180),
@@ -181816,6 +182823,20 @@ var listAthletesQuerySchema = paginationQuerySchema.extend({
   search: external_exports.string().trim().max(100).optional(),
   isFollowed: booleanQuerySchema.optional(),
   activeOnly: booleanQuerySchema.optional()
+});
+var squadOverviewQuerySchema = external_exports.object({
+  categoryId: external_exports.string().uuid().optional(),
+  search: external_exports.string().trim().max(100).optional(),
+  aptitude: external_exports.enum([...APTITUDE_STATUSES, "pendente"]).optional(),
+  seasonYear: external_exports.coerce.number().int().min(2e3).max(2100).optional()
+});
+var athleteProfileOverviewQuerySchema = external_exports.object({
+  seasonYear: external_exports.coerce.number().int().min(2e3).max(2100).optional()
+});
+var compareAthletesQuerySchema = external_exports.object({
+  athleteAId: external_exports.string().uuid("Identificador athleteAId inv\xE1lido."),
+  athleteBId: external_exports.string().uuid("Identificador athleteBId inv\xE1lido."),
+  seasonYear: external_exports.coerce.number().int().min(2e3).max(2100).optional()
 });
 var createAthleteSchema = external_exports.object({
   primaryCategoryId: external_exports.string().uuid().nullable().optional(),
@@ -181830,7 +182851,7 @@ var createAthleteSchema = external_exports.object({
   secondaryPosition: external_exports.enum(TACTICAL_POSITIONS).nullable().optional(),
   bondType: external_exports.string().trim().max(80).nullable().optional(),
   contractEndDate: dateOnlySchema.nullable().optional(),
-  photoStorageKey: external_exports.string().trim().max(500).nullable().optional(),
+  photoStorageKey: external_exports.string().trim().max(72e4).nullable().optional(),
   isFollowed: external_exports.boolean().optional()
 }).refine(
   (data) => !data.secondaryPosition || data.secondaryPosition !== data.primaryPosition,
@@ -181851,7 +182872,7 @@ var updateAthleteSchema = external_exports.object({
   secondaryPosition: external_exports.enum(TACTICAL_POSITIONS).nullable().optional(),
   bondType: external_exports.string().trim().max(80).nullable().optional(),
   contractEndDate: dateOnlySchema.nullable().optional(),
-  photoStorageKey: external_exports.string().trim().max(500).nullable().optional(),
+  photoStorageKey: external_exports.string().trim().max(72e4).nullable().optional(),
   isFollowed: external_exports.boolean().optional(),
   isActive: external_exports.boolean().optional()
 }).refine(
@@ -181965,6 +182986,41 @@ var scoutMetricsQuerySchema = external_exports.object({
   fromDate: dateOnlySchema.optional(),
   toDate: dateOnlySchema.optional()
 });
+var nullableNonNegInt = external_exports.number().int().min(0).max(1e5).nullable().optional();
+var nullableNonNegDecimal = external_exports.number().min(0).max(1e4).nullable().optional();
+var matchScoutMetricsFields = {
+  penaltyGoals: nullableNonNegInt,
+  npxg: nullableNonNegDecimal,
+  headedShots: nullableNonNegInt,
+  passesCompleted: nullableNonNegInt,
+  passesAttempted: nullableNonNegInt,
+  longPassesCompleted: nullableNonNegInt,
+  longPassesAttempted: nullableNonNegInt,
+  lineBreakingPasses: nullableNonNegInt,
+  bigChancesCreated: nullableNonNegInt,
+  crossesCompleted: nullableNonNegInt,
+  crossesAttempted: nullableNonNegInt,
+  duelsWon: nullableNonNegInt,
+  duelsAttempted: nullableNonNegInt,
+  aerialDuelsAttempted: nullableNonNegInt,
+  touchesInOppBox: nullableNonNegInt,
+  dispossessed: nullableNonNegInt,
+  foulsWon: nullableNonNegInt,
+  penaltiesWon: nullableNonNegInt,
+  tackles: nullableNonNegInt,
+  interceptions: nullableNonNegInt,
+  shotsBlocked: nullableNonNegInt,
+  foulsCommitted: nullableNonNegInt,
+  ballRecoveries: nullableNonNegInt,
+  recoveriesFinalThird: nullableNonNegInt,
+  dribbledPast: nullableNonNegInt,
+  clearances: nullableNonNegInt,
+  cleanSheets: nullableNonNegInt,
+  goalsConceded: nullableNonNegInt,
+  xgConceded: nullableNonNegDecimal,
+  yellowCards: nullableNonNegInt,
+  redCards: nullableNonNegInt
+};
 var createMatchScoutSchema = external_exports.object({
   categoryId: external_exports.string().uuid().nullable().optional(),
   teamPlayedName: external_exports.string().trim().min(2).max(160),
@@ -181982,7 +183038,7 @@ var createMatchScoutSchema = external_exports.object({
   aggregatedMatchCount: external_exports.number().int().min(1).max(200).optional().default(1),
   isWo: external_exports.boolean().default(false),
   woReason: external_exports.string().trim().max(400).nullable().optional(),
-  minutesPlayed: external_exports.number().int().min(0).max(600).default(0),
+  minutesPlayed: external_exports.number().int().min(0).max(3e4).default(0),
   isStarter: external_exports.boolean().default(true),
   positionPlayed: external_exports.enum(TACTICAL_POSITIONS).nullable().optional(),
   scoutRating: external_exports.number().min(0).max(10).nullable().optional(),
@@ -181999,6 +183055,7 @@ var createMatchScoutSchema = external_exports.object({
   defensiveActions: external_exports.number().int().min(0).nullable().optional(),
   dribblesAttempted: external_exports.number().int().min(0).nullable().optional(),
   dribblesCompleted: external_exports.number().int().min(0).nullable().optional(),
+  ...matchScoutMetricsFields,
   notes: external_exports.string().trim().max(1e3).nullable().optional()
 }).refine(
   (d) => !d.isAggregated && d.aggregatedMatchCount === 1 || d.isAggregated && d.aggregatedMatchCount >= 2,
@@ -182006,17 +183063,129 @@ var createMatchScoutSchema = external_exports.object({
     message: "Partidas agregadas exigem aggregatedMatchCount >= 2; partida unit\xE1ria exige 1.",
     path: ["aggregatedMatchCount"]
   }
-).refine((d) => !d.isWo || (d.matchResult === "WO" || d.matchResult === void 0 || d.matchResult === null) && d.minutesPlayed === 0, {
+).refine((d) => d.isAggregated || d.minutesPlayed <= 600, {
+  message: "Partida unit\xE1ria n\xE3o pode exceder 600 minutos. Para temporada/bloco, marque Registro Agregado.",
+  path: ["minutesPlayed"]
+}).refine((d) => !d.isWo || (d.matchResult === "WO" || d.matchResult === void 0 || d.matchResult === null) && d.minutesPlayed === 0, {
   message: "Registros W.O. devem ter matchResult = WO e minutesPlayed = 0.",
   path: ["isWo"]
 }).refine((d) => d.shotsOnTarget <= d.shotsTotal, {
   message: "shotsOnTarget n\xE3o pode superar shotsTotal.",
   path: ["shotsOnTarget"]
 }).refine(
-  (d) => d.dribblesAttempted === void 0 || d.dribblesAttempted === null || d.dribblesCompleted === void 0 || d.dribblesCompleted === null || d.dribblesCompleted <= d.dribblesAttempted,
+  (d) => d.dribblesAttempted == null || d.dribblesCompleted == null || d.dribblesCompleted <= d.dribblesAttempted,
   {
     message: "dribblesCompleted n\xE3o pode superar dribblesAttempted.",
     path: ["dribblesCompleted"]
+  }
+).refine(
+  (d) => d.passesAttempted == null || d.passesCompleted == null || d.passesCompleted <= d.passesAttempted,
+  {
+    message: "passesCompleted n\xE3o pode superar passesAttempted.",
+    path: ["passesCompleted"]
+  }
+).refine(
+  (d) => d.longPassesAttempted == null || d.longPassesCompleted == null || d.longPassesCompleted <= d.longPassesAttempted,
+  {
+    message: "longPassesCompleted n\xE3o pode superar longPassesAttempted.",
+    path: ["longPassesCompleted"]
+  }
+).refine(
+  (d) => d.crossesAttempted == null || d.crossesCompleted == null || d.crossesCompleted <= d.crossesAttempted,
+  {
+    message: "crossesCompleted n\xE3o pode superar crossesAttempted.",
+    path: ["crossesCompleted"]
+  }
+).refine(
+  (d) => d.duelsAttempted == null || d.duelsWon == null || d.duelsWon <= d.duelsAttempted,
+  {
+    message: "duelsWon n\xE3o pode superar duelsAttempted.",
+    path: ["duelsWon"]
+  }
+).refine(
+  (d) => d.aerialDuelsAttempted == null || d.aerialDuelsWon == null || d.aerialDuelsWon <= d.aerialDuelsAttempted,
+  {
+    message: "aerialDuelsWon n\xE3o pode superar aerialDuelsAttempted.",
+    path: ["aerialDuelsWon"]
+  }
+);
+var updateMatchScoutSchema = external_exports.object({
+  categoryId: external_exports.string().uuid().nullable().optional(),
+  teamPlayedName: external_exports.string().trim().min(2).max(160).optional(),
+  matchDate: dateOnlySchema.optional(),
+  seasonYear: external_exports.number().int().min(2e3).max(2100).optional(),
+  competitionName: external_exports.string().trim().min(2).max(180).optional(),
+  matchContext: external_exports.enum(MATCH_CONTEXTS).optional(),
+  matchPhase: external_exports.enum(MATCH_PHASES).optional(),
+  isKnockout: external_exports.boolean().optional(),
+  opponentName: external_exports.string().trim().min(2).max(160).optional(),
+  goalsFor: external_exports.number().int().min(0).nullable().optional(),
+  goalsAgainst: external_exports.number().int().min(0).nullable().optional(),
+  matchResult: external_exports.enum(MATCH_OUTCOMES).nullable().optional(),
+  isAggregated: external_exports.boolean().optional(),
+  aggregatedMatchCount: external_exports.number().int().min(1).max(200).optional(),
+  isWo: external_exports.boolean().optional(),
+  woReason: external_exports.string().trim().max(240).nullable().optional(),
+  minutesPlayed: external_exports.number().int().min(0).max(3e4).optional(),
+  isStarter: external_exports.boolean().optional(),
+  positionPlayed: external_exports.enum(TACTICAL_POSITIONS).nullable().optional(),
+  scoutRating: external_exports.number().min(0).max(10).nullable().optional(),
+  goals: external_exports.number().int().min(0).optional(),
+  assists: external_exports.number().int().min(0).optional(),
+  xg: external_exports.number().min(0).nullable().optional(),
+  xgot: external_exports.number().min(0).nullable().optional(),
+  xa: external_exports.number().min(0).nullable().optional(),
+  shotsTotal: external_exports.number().int().min(0).optional(),
+  shotsOnTarget: external_exports.number().int().min(0).optional(),
+  touches: external_exports.number().int().min(0).nullable().optional(),
+  chancesCreated: external_exports.number().int().min(0).nullable().optional(),
+  aerialDuelsWon: external_exports.number().int().min(0).nullable().optional(),
+  defensiveActions: external_exports.number().int().min(0).nullable().optional(),
+  dribblesAttempted: external_exports.number().int().min(0).nullable().optional(),
+  dribblesCompleted: external_exports.number().int().min(0).nullable().optional(),
+  ...matchScoutMetricsFields,
+  notes: external_exports.string().trim().max(1e3).nullable().optional()
+}).refine(
+  (d) => d.shotsTotal === void 0 || d.shotsOnTarget === void 0 || d.shotsOnTarget <= d.shotsTotal,
+  {
+    message: "shotsOnTarget n\xE3o pode superar shotsTotal.",
+    path: ["shotsOnTarget"]
+  }
+).refine(
+  (d) => d.dribblesAttempted == null || d.dribblesCompleted == null || d.dribblesCompleted <= d.dribblesAttempted,
+  {
+    message: "dribblesCompleted n\xE3o pode superar dribblesAttempted.",
+    path: ["dribblesCompleted"]
+  }
+).refine(
+  (d) => d.passesAttempted == null || d.passesCompleted == null || d.passesCompleted <= d.passesAttempted,
+  {
+    message: "passesCompleted n\xE3o pode superar passesAttempted.",
+    path: ["passesCompleted"]
+  }
+).refine(
+  (d) => d.longPassesAttempted == null || d.longPassesCompleted == null || d.longPassesCompleted <= d.longPassesAttempted,
+  {
+    message: "longPassesCompleted n\xE3o pode superar longPassesAttempted.",
+    path: ["longPassesCompleted"]
+  }
+).refine(
+  (d) => d.crossesAttempted == null || d.crossesCompleted == null || d.crossesCompleted <= d.crossesAttempted,
+  {
+    message: "crossesCompleted n\xE3o pode superar crossesAttempted.",
+    path: ["crossesCompleted"]
+  }
+).refine(
+  (d) => d.duelsAttempted == null || d.duelsWon == null || d.duelsWon <= d.duelsAttempted,
+  {
+    message: "duelsWon n\xE3o pode superar duelsAttempted.",
+    path: ["duelsWon"]
+  }
+).refine(
+  (d) => d.aerialDuelsAttempted == null || d.aerialDuelsWon == null || d.aerialDuelsWon <= d.aerialDuelsAttempted,
+  {
+    message: "aerialDuelsWon n\xE3o pode superar aerialDuelsAttempted.",
+    path: ["aerialDuelsWon"]
   }
 );
 var createFinishingEventSchema = external_exports.object({
@@ -184171,7 +185340,12 @@ async function processSingleRow(jobData, row) {
           pickCell(row.normalized, ["chances_created", "chances_criadas"])
         ),
         aerialDuelsWon: parseNullableInt(
-          pickCell(row.normalized, ["aerial_duels_won", "duelos_aereos"])
+          pickCell(row.normalized, [
+            "aerial_duels_won",
+            "disputas_aereas_vencidas",
+            "duelos_aereos_vencidos",
+            "duelos_aereos"
+          ])
         ),
         defensiveActions: parseNullableInt(
           pickCell(row.normalized, ["defensive_actions", "acoes_defensivas"])
@@ -184181,6 +185355,150 @@ async function processSingleRow(jobData, row) {
         ),
         dribblesCompleted: parseNullableInt(
           pickCell(row.normalized, ["dribbles_completed", "dribles_certos"])
+        ),
+        penaltyGoals: parseNullableInt(
+          pickCell(row.normalized, [
+            "penalty_goals",
+            "gols_penalti",
+            "gols_de_penalti",
+            "penaltis_convertidos"
+          ])
+        ),
+        npxg: parseNullableNumber(
+          pickCell(row.normalized, ["npxg", "xg_sem_penaltis", "xg_sem_penalti"])
+        ),
+        headedShots: parseNullableInt(
+          pickCell(row.normalized, [
+            "headed_shots",
+            "finalizacoes_de_cabeca",
+            "finalizacoes_cabeca",
+            "chutes_cabeca"
+          ])
+        ),
+        passesCompleted: parseNullableInt(
+          pickCell(row.normalized, [
+            "passes_completed",
+            "passes_bem_sucedidos",
+            "passes_certos"
+          ])
+        ),
+        passesAttempted: parseNullableInt(
+          pickCell(row.normalized, ["passes_attempted", "passes_tentados", "total_passes"])
+        ),
+        longPassesCompleted: parseNullableInt(
+          pickCell(row.normalized, [
+            "long_passes_completed",
+            "passes_longos_certos",
+            "lancamentos_certos"
+          ])
+        ),
+        longPassesAttempted: parseNullableInt(
+          pickCell(row.normalized, [
+            "long_passes_attempted",
+            "passes_longos_tentados",
+            "lancamentos_tentados"
+          ])
+        ),
+        lineBreakingPasses: parseNullableInt(
+          pickCell(row.normalized, [
+            "line_breaking_passes",
+            "passes_que_quebram_linhas",
+            "passes_quebram_linhas"
+          ])
+        ),
+        bigChancesCreated: parseNullableInt(
+          pickCell(row.normalized, ["big_chances_created", "grandes_chances_criadas"])
+        ),
+        crossesCompleted: parseNullableInt(
+          pickCell(row.normalized, [
+            "crosses_completed",
+            "cruzamentos_bem_sucedidos",
+            "cruzamentos_certos"
+          ])
+        ),
+        crossesAttempted: parseNullableInt(
+          pickCell(row.normalized, ["crosses_attempted", "cruzamentos_tentados"])
+        ),
+        duelsWon: parseNullableInt(
+          pickCell(row.normalized, ["duels_won", "disputas_ganhas", "duelos_ganhos"])
+        ),
+        duelsAttempted: parseNullableInt(
+          pickCell(row.normalized, ["duels_attempted", "disputas_tentadas", "duelos_tentados"])
+        ),
+        aerialDuelsAttempted: parseNullableInt(
+          pickCell(row.normalized, [
+            "aerial_duels_attempted",
+            "disputas_aereas_tentadas",
+            "duelos_aereos_tentados"
+          ])
+        ),
+        touchesInOppBox: parseNullableInt(
+          pickCell(row.normalized, [
+            "touches_in_opp_box",
+            "toques_na_area_adversaria",
+            "toques_area_adversaria"
+          ])
+        ),
+        dispossessed: parseNullableInt(
+          pickCell(row.normalized, ["dispossessed", "bolas_roubadas", "perdas_de_posse"])
+        ),
+        foulsWon: parseNullableInt(
+          pickCell(row.normalized, ["fouls_won", "faltas_sofridas"])
+        ),
+        penaltiesWon: parseNullableInt(
+          pickCell(row.normalized, ["penalties_won", "penaltis_sofridos"])
+        ),
+        tackles: parseNullableInt(
+          pickCell(row.normalized, ["tackles", "desarmes"])
+        ),
+        interceptions: parseNullableInt(
+          pickCell(row.normalized, ["interceptions", "intercepcoes", "interceptacoes"])
+        ),
+        shotsBlocked: parseNullableInt(
+          pickCell(row.normalized, ["shots_blocked", "chutes_bloqueados"])
+        ),
+        foulsCommitted: parseNullableInt(
+          pickCell(row.normalized, ["fouls_committed", "faltas", "faltas_cometidas"])
+        ),
+        ballRecoveries: parseNullableInt(
+          pickCell(row.normalized, [
+            "ball_recoveries",
+            "recup_posse_de_bola",
+            "recuperacoes_posse",
+            "posse_recuperada"
+          ])
+        ),
+        recoveriesFinalThird: parseNullableInt(
+          pickCell(row.normalized, [
+            "recoveries_final_third",
+            "posse_recuperada_no_terco_final",
+            "posse_terco_final"
+          ])
+        ),
+        dribbledPast: parseNullableInt(
+          pickCell(row.normalized, ["dribbled_past", "dribles_sofridos"])
+        ),
+        clearances: parseNullableInt(
+          pickCell(row.normalized, ["clearances", "bolas_afastadas", "cortes"])
+        ),
+        cleanSheets: parseNullableInt(
+          pickCell(row.normalized, ["clean_sheets", "jogos_sem_sofrer_gols", "clean_sheet"])
+        ),
+        goalsConceded: parseNullableInt(
+          pickCell(row.normalized, ["goals_conceded", "gols_sofridos_em_campo", "gols_sofridos"])
+        ),
+        xgConceded: parseNullableNumber(
+          pickCell(row.normalized, [
+            "xg_conceded",
+            "xg_contra_enquanto_em_campo",
+            "xg_contra"
+          ])
+        ),
+        yellowCards: parseNullableInt(
+          pickCell(row.normalized, ["yellow_cards", "cartoes_amarelos"])
+        ),
+        redCards: parseNullableInt(
+          pickCell(row.normalized, ["red_cards", "cartoes_vermelhos"])
         ),
         notes: pickCell(row.normalized, ["notes", "observacoes"])
       });
@@ -184699,6 +186017,85 @@ async function registerMatchScout(input2) {
   }).catch(() => void 0);
   return created;
 }
+async function modifyMatchScout(matchId, clubId, patch, existingMatch) {
+  const existing = existingMatch ?? await findMatchScoutById(matchId, clubId);
+  if (!existing) {
+    throw new NotFoundError("Partida de scout n\xE3o encontrada para atualiza\xE7\xE3o.", "MATCH_NOT_FOUND");
+  }
+  const nextIsAggregated = patch.isAggregated !== void 0 ? patch.isAggregated : existing.isAggregated;
+  const nextAggCount = patch.aggregatedMatchCount !== void 0 ? patch.aggregatedMatchCount : existing.aggregatedMatchCount;
+  const nextIsWo = patch.isWo !== void 0 ? patch.isWo : existing.isWo;
+  const nextMinutes = patch.minutesPlayed !== void 0 ? patch.minutesPlayed : existing.minutesPlayed;
+  const nextResult = patch.matchResult !== void 0 ? patch.matchResult : existing.matchResult;
+  if (!nextIsAggregated && nextAggCount !== 1 || nextIsAggregated && nextAggCount < 2) {
+    throw new ValidationError(
+      "Partidas agregadas exigem quantidade >= 2; partida unit\xE1ria exige 1.",
+      { field: "aggregatedMatchCount" }
+    );
+  }
+  if (!nextIsAggregated && nextMinutes > 600) {
+    throw new ValidationError(
+      "Partida unit\xE1ria n\xE3o pode exceder 600 minutos. Para temporada/bloco, marque Registro Agregado.",
+      { field: "minutesPlayed" }
+    );
+  }
+  if (nextIsWo && (nextMinutes !== 0 || nextResult !== "WO" && nextResult !== null)) {
+    throw new ValidationError("Registros W.O. devem manter minutesPlayed = 0 e matchResult = WO.");
+  }
+  const pairChecks = [
+    [
+      patch.shotsOnTarget !== void 0 ? patch.shotsOnTarget : existing.shotsOnTarget,
+      patch.shotsTotal !== void 0 ? patch.shotsTotal : existing.shotsTotal,
+      "shotsOnTarget n\xE3o pode superar shotsTotal."
+    ],
+    [
+      patch.dribblesCompleted !== void 0 ? patch.dribblesCompleted : existing.dribblesCompleted,
+      patch.dribblesAttempted !== void 0 ? patch.dribblesAttempted : existing.dribblesAttempted,
+      "dribblesCompleted n\xE3o pode superar dribblesAttempted."
+    ],
+    [
+      patch.passesCompleted !== void 0 ? patch.passesCompleted : existing.passesCompleted,
+      patch.passesAttempted !== void 0 ? patch.passesAttempted : existing.passesAttempted,
+      "passesCompleted n\xE3o pode superar passesAttempted."
+    ],
+    [
+      patch.longPassesCompleted !== void 0 ? patch.longPassesCompleted : existing.longPassesCompleted,
+      patch.longPassesAttempted !== void 0 ? patch.longPassesAttempted : existing.longPassesAttempted,
+      "longPassesCompleted n\xE3o pode superar longPassesAttempted."
+    ],
+    [
+      patch.crossesCompleted !== void 0 ? patch.crossesCompleted : existing.crossesCompleted,
+      patch.crossesAttempted !== void 0 ? patch.crossesAttempted : existing.crossesAttempted,
+      "crossesCompleted n\xE3o pode superar crossesAttempted."
+    ],
+    [
+      patch.duelsWon !== void 0 ? patch.duelsWon : existing.duelsWon,
+      patch.duelsAttempted !== void 0 ? patch.duelsAttempted : existing.duelsAttempted,
+      "duelsWon n\xE3o pode superar duelsAttempted."
+    ],
+    [
+      patch.aerialDuelsWon !== void 0 ? patch.aerialDuelsWon : existing.aerialDuelsWon,
+      patch.aerialDuelsAttempted !== void 0 ? patch.aerialDuelsAttempted : existing.aerialDuelsAttempted,
+      "aerialDuelsWon n\xE3o pode superar aerialDuelsAttempted."
+    ]
+  ];
+  for (const [part, total, msg] of pairChecks) {
+    if (part != null && total != null && part > total) {
+      throw new ValidationError(msg);
+    }
+  }
+  const updated = await updateMatchScout(matchId, clubId, patch);
+  if (!updated) {
+    throw new NotFoundError("Partida de scout n\xE3o encontrada para atualiza\xE7\xE3o.", "MATCH_NOT_FOUND");
+  }
+  await bumpClubKpiEpoch(clubId);
+  await enqueueKpiRecalculationJob({
+    clubId,
+    athleteIds: [existing.athleteId],
+    reason: `match_updated:${matchId}`
+  }).catch(() => void 0);
+  return updated;
+}
 async function removeMatchScout(matchId, clubId, athleteId) {
   const deleted = await deleteMatchScout(matchId, clubId);
   if (!deleted) {
@@ -184830,6 +186227,44 @@ async function getMatchDetailHandler(req, res, next) {
     next(err);
   }
 }
+async function updateMatchHandler(req, res, next) {
+  try {
+    const clubId = req.clubContext.clubId;
+    const scopedCategories = req.clubContext.scopedCategoryIds;
+    const detail = await getAthleteMatchDetail(req.params.matchId, clubId);
+    if (scopedCategories.length > 0) {
+      const athlete = await findAthleteById(detail.match.athleteId, clubId);
+      if (athlete?.primaryCategoryId && !scopedCategories.includes(athlete.primaryCategoryId)) {
+        throw new ForbiddenError(
+          "Atleta pertence a categoria fora do escopo autorizado para o usu\xE1rio.",
+          "CATEGORY_SCOPE_FORBIDDEN"
+        );
+      }
+      if (typeof req.body?.categoryId === "string" && !scopedCategories.includes(req.body.categoryId)) {
+        throw new ForbiddenError(
+          "Categoria informada fora do escopo autorizado para o usu\xE1rio.",
+          "CATEGORY_SCOPE_FORBIDDEN"
+        );
+      }
+    }
+    const updated = await modifyMatchScout(
+      req.params.matchId,
+      clubId,
+      req.body,
+      detail.match
+    );
+    await recordAuditTrail(req, {
+      action: "UPDATE",
+      resourceTable: "matches_scout",
+      resourceId: req.params.matchId,
+      athleteId: detail.match.athleteId,
+      changesJson: { updatedFields: Object.keys(req.body ?? {}) }
+    });
+    res.status(200).json({ data: updated });
+  } catch (err) {
+    next(err);
+  }
+}
 async function deleteMatchHandler(req, res, next) {
   try {
     const detail = await getAthleteMatchDetail(req.params.matchId, req.clubContext.clubId);
@@ -184936,6 +186371,720 @@ async function updateGrowthHandler(req, res, next) {
       changesJson: { updatedFields: Object.keys(req.body) }
     });
     res.status(200).json({ data: { id: req.params.assessmentId, updated: true } });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// server/repositories/squadOverviewRepository.ts
+var RADAR_AXES_CONFIG = [
+  { key: "goals", label: "Gols", shortLabel: "Gols", referenceFloorPerMatch: 1.5 },
+  { key: "chancesCreated", label: "Chances criadas", shortLabel: "Chances", referenceFloorPerMatch: 4 },
+  { key: "aerialDuelsWon", label: "Disputas a\xE9reas vencidas", shortLabel: "A\xE9reas", referenceFloorPerMatch: 5 },
+  { key: "defensiveActions", label: "A\xE7\xF5es defensivas", shortLabel: "Defensivas", referenceFloorPerMatch: 8 },
+  { key: "shotsTotal", label: "Tentativas de chute", shortLabel: "Chutes", referenceFloorPerMatch: 5 },
+  { key: "touches", label: "Toques", shortLabel: "Toques", referenceFloorPerMatch: 55 }
+];
+function formatDateOnly2(d) {
+  return d.toISOString().slice(0, 10);
+}
+async function getSquadOverview(filter) {
+  const conditions = ["a.club_id = $1", "a.is_active = TRUE"];
+  const params = [filter.clubId];
+  if (filter.scopedCategoryIds && filter.scopedCategoryIds.length > 0) {
+    params.push(filter.scopedCategoryIds);
+    conditions.push(`a.primary_category_id = ANY($${params.length}::UUID[])`);
+  }
+  if (filter.guardianUserId) {
+    params.push(filter.guardianUserId);
+    conditions.push(
+      `EXISTS (SELECT 1 FROM public.athlete_guardians g WHERE g.athlete_id = a.id AND g.user_id = $${params.length})`
+    );
+  }
+  if (filter.categoryId) {
+    params.push(filter.categoryId);
+    conditions.push(`a.primary_category_id = $${params.length}`);
+  }
+  const seasonFilterIdx = filter.seasonYear !== void 0 ? params.length + 1 : null;
+  if (filter.seasonYear !== void 0) {
+    params.push(filter.seasonYear);
+  }
+  const whereClause = conditions.join(" AND ");
+  const seasonCondition = seasonFilterIdx !== null ? `AND ms.season_year = $${seasonFilterIdx}` : "";
+  const [rowsRes, seasonsRes] = await Promise.all([
+    dbQuery(
+      `
+      SELECT
+        a.id,
+        a.external_code,
+        a.full_name,
+        a.shirt_name,
+        a.jersey_number,
+        a.birth_date,
+        DATE_PART('year', AGE(CURRENT_DATE, a.birth_date))::TEXT AS age_years,
+        a.dominant_foot,
+        a.primary_category_id,
+        cat.name AS primary_category_name,
+        a.primary_position,
+        a.secondary_position,
+        a.photo_storage_key,
+        a.is_followed,
+        lgpd.status AS latest_lgpd_status,
+        lh.height_cm::TEXT AS latest_height_cm,
+        gg.initial_recorded_height_cm::TEXT AS initial_height_cm,
+        gg.max_recorded_height_cm::TEXT AS max_height_cm,
+        lw.weight_kg::TEXT AS latest_weight_kg,
+        (
+          COALESCE(gg.pending_date_records, 0) +
+          COALESCE(gg.pending_weight_records, 0) +
+          COALESCE(gg.pending_tanner_records, 0) +
+          COALESCE(gg.pending_professional_records, 0)
+        )::TEXT AS pending_fields_total,
+        COALESCE(sc.matches_played, 0)::TEXT AS matches_played,
+        COALESCE(sc.goals, 0)::TEXT AS goals,
+        COALESCE(sc.assists, 0)::TEXT AS assists,
+        sc.avg_scout_rating::TEXT AS avg_scout_rating,
+        anam.aptitude_status,
+        anam.evaluated_at AS aptitude_evaluated_at
+      FROM public.athletes a
+      LEFT JOIN public.categories cat ON cat.id = a.primary_category_id
+      LEFT JOIN public.v_athlete_growth_governance gg
+        ON gg.athlete_id = a.id AND gg.club_id = a.club_id
+      LEFT JOIN LATERAL (
+        SELECT c.status
+        FROM public.athlete_lgpd_consents c
+        WHERE c.athlete_id = a.id
+        ORDER BY c.created_at DESC
+        LIMIT 1
+      ) lgpd ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT ga.height_cm
+        FROM public.growth_assessments ga
+        WHERE ga.athlete_id = a.id AND ga.club_id = a.club_id AND ga.height_cm IS NOT NULL
+        ORDER BY ga.assessed_at DESC NULLS FIRST, ga.created_at DESC
+        LIMIT 1
+      ) lh ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT ga.weight_kg
+        FROM public.growth_assessments ga
+        WHERE ga.athlete_id = a.id AND ga.club_id = a.club_id AND ga.weight_kg IS NOT NULL
+        ORDER BY ga.assessed_at DESC NULLS FIRST, ga.created_at DESC
+        LIMIT 1
+      ) lw ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT
+          COALESCE(SUM(ms.aggregated_match_count) FILTER (WHERE ms.is_wo = FALSE), 0) AS matches_played,
+          COALESCE(SUM(ms.goals), 0) AS goals,
+          COALESCE(SUM(ms.assists), 0) AS assists,
+          ROUND(AVG(ms.scout_rating) FILTER (WHERE ms.scout_rating IS NOT NULL), 2) AS avg_scout_rating
+        FROM public.matches_scout ms
+        WHERE ms.athlete_id = a.id AND ms.club_id = a.club_id ${seasonCondition}
+      ) sc ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT an.aptitude_status, an.evaluated_at
+        FROM public.athlete_anamnesis an
+        WHERE an.athlete_id = a.id AND an.club_id = a.club_id
+        ORDER BY an.evaluated_at DESC, an.created_at DESC
+        LIMIT 1
+      ) anam ON TRUE
+      WHERE ${whereClause}
+      ORDER BY a.is_followed DESC, COALESCE(sc.goals, 0) + COALESCE(sc.assists, 0) DESC, a.full_name ASC
+      `,
+      params
+    ),
+    dbQuery(
+      `
+      SELECT DISTINCT ms.season_year
+      FROM public.matches_scout ms
+      JOIN public.athletes a ON a.id = ms.athlete_id
+      WHERE ${whereClause}
+      ORDER BY ms.season_year DESC
+      `,
+      filter.seasonYear !== void 0 ? params.slice(0, -1) : params
+    )
+  ]);
+  const allItems = rowsRes.rows.map((r2) => {
+    const age = Number(r2.age_years);
+    const latestHeight = r2.latest_height_cm !== null ? Number(r2.latest_height_cm) : null;
+    const initialHeight = r2.initial_height_cm !== null ? Number(r2.initial_height_cm) : null;
+    const maxHeight = r2.max_height_cm !== null ? Number(r2.max_height_cm) : null;
+    const refEnd = latestHeight ?? maxHeight;
+    const heightGain = refEnd !== null && initialHeight !== null ? Number((refEnd - initialHeight).toFixed(2)) : null;
+    const goals = Number(r2.goals);
+    const assists = Number(r2.assists);
+    return {
+      id: r2.id,
+      externalCode: r2.external_code,
+      fullName: r2.full_name,
+      shirtName: r2.shirt_name,
+      jerseyNumber: r2.jersey_number,
+      birthDate: formatDateOnly2(r2.birth_date),
+      ageYears: age,
+      isMinor: age < 18,
+      dominantFoot: r2.dominant_foot,
+      primaryCategoryId: r2.primary_category_id,
+      primaryCategoryName: r2.primary_category_name,
+      primaryPosition: r2.primary_position,
+      secondaryPosition: r2.secondary_position,
+      photoStorageKey: r2.photo_storage_key,
+      isFollowed: r2.is_followed,
+      latestLgpdStatus: r2.latest_lgpd_status,
+      latestHeightCm: latestHeight,
+      heightGainCm: heightGain,
+      latestWeightKg: r2.latest_weight_kg !== null ? Number(r2.latest_weight_kg) : null,
+      matchesPlayed: Number(r2.matches_played),
+      goals,
+      assists,
+      goalContributions: goals + assists,
+      avgScoutRating: r2.avg_scout_rating !== null ? Number(r2.avg_scout_rating) : null,
+      aptitudeStatus: r2.aptitude_status,
+      aptitudeEvaluatedAt: r2.aptitude_evaluated_at ? formatDateOnly2(r2.aptitude_evaluated_at) : null,
+      pendingBiometricFields: Number(r2.pending_fields_total)
+    };
+  });
+  let lgpdActiveCount = 0;
+  let aptosCount = 0;
+  let restricaoCount = 0;
+  let reabilitacaoCount = 0;
+  let aptitudePendingCount = 0;
+  let ratingSum = 0;
+  let ratingCount = 0;
+  let topRatedAthlete = null;
+  let totalBiometricPendencies = 0;
+  let athletesWithPendenciesCount = 0;
+  let topPendingAthlete = null;
+  for (const item of allItems) {
+    if (item.latestLgpdStatus === "ativo") lgpdActiveCount += 1;
+    if (item.aptitudeStatus === "apto") aptosCount += 1;
+    else if (item.aptitudeStatus === "restricao_parcial") restricaoCount += 1;
+    else if (item.aptitudeStatus === "reabilitacao") reabilitacaoCount += 1;
+    else aptitudePendingCount += 1;
+    if (item.avgScoutRating !== null) {
+      ratingSum += item.avgScoutRating;
+      ratingCount += 1;
+      if (!topRatedAthlete || item.avgScoutRating > topRatedAthlete.avgScoutRating) {
+        topRatedAthlete = {
+          id: item.id,
+          fullName: item.fullName,
+          avgScoutRating: item.avgScoutRating
+        };
+      }
+    }
+    if (item.pendingBiometricFields > 0) {
+      totalBiometricPendencies += item.pendingBiometricFields;
+      athletesWithPendenciesCount += 1;
+      if (!topPendingAthlete || item.pendingBiometricFields > topPendingAthlete.pendingFields) {
+        topPendingAthlete = {
+          id: item.id,
+          fullName: item.fullName,
+          pendingFields: item.pendingBiometricFields
+        };
+      }
+    }
+  }
+  const searchTerm = filter.search?.trim().toLowerCase() ?? "";
+  const filteredAthletes = allItems.filter((item) => {
+    if (filter.aptitude) {
+      if (filter.aptitude === "pendente") {
+        if (item.aptitudeStatus !== null) return false;
+      } else if (item.aptitudeStatus !== filter.aptitude) {
+        return false;
+      }
+    }
+    if (searchTerm) {
+      const haystack = [
+        item.fullName,
+        item.shirtName ?? "",
+        item.externalCode,
+        item.primaryPosition,
+        item.secondaryPosition ?? "",
+        item.primaryCategoryName ?? ""
+      ].join(" ").toLowerCase();
+      if (!haystack.includes(searchTerm)) return false;
+    }
+    return true;
+  });
+  return {
+    summary: {
+      totalAthletes: allItems.length,
+      lgpdActiveCount,
+      aptosCount,
+      restricaoCount,
+      reabilitacaoCount,
+      aptitudePendingCount,
+      avgClubScoutRating: ratingCount > 0 ? Number((ratingSum / ratingCount).toFixed(2)) : null,
+      topRatedAthlete,
+      totalBiometricPendencies,
+      athletesWithPendenciesCount,
+      topPendingAthlete
+    },
+    availableSeasons: seasonsRes.rows.map((r2) => r2.season_year),
+    athletes: filteredAthletes
+  };
+}
+async function fetchClubPeerRadarStats(clubId, seasonYear) {
+  const params = [clubId];
+  let seasonSql = "";
+  if (seasonYear !== void 0) {
+    params.push(seasonYear);
+    seasonSql = `AND ms.season_year = $${params.length}`;
+  }
+  const res = await dbQuery(
+    `
+    SELECT
+      ms.athlete_id,
+      a.primary_category_id,
+      COALESCE(SUM(ms.aggregated_match_count) FILTER (WHERE ms.is_wo = FALSE), 0)::TEXT AS matches_played,
+      COALESCE(SUM(ms.goals), 0)::TEXT AS goals,
+      COALESCE(SUM(ms.chances_created), 0)::TEXT AS chances_created,
+      COALESCE(SUM(ms.aerial_duels_won), 0)::TEXT AS aerial_duels_won,
+      COALESCE(SUM(ms.defensive_actions), 0)::TEXT AS defensive_actions,
+      COALESCE(SUM(ms.shots_total), 0)::TEXT AS shots_total,
+      COALESCE(SUM(ms.touches), 0)::TEXT AS touches
+    FROM public.matches_scout ms
+    JOIN public.athletes a ON a.id = ms.athlete_id
+    WHERE ms.club_id = $1 AND a.is_active = TRUE ${seasonSql}
+    GROUP BY ms.athlete_id, a.primary_category_id
+    `,
+    params
+  );
+  return res.rows.map((r2) => {
+    const matchesPlayed = Number(r2.matches_played);
+    const divisor = Math.max(1, matchesPlayed);
+    const totals = {
+      goals: Number(r2.goals),
+      chancesCreated: Number(r2.chances_created),
+      aerialDuelsWon: Number(r2.aerial_duels_won),
+      defensiveActions: Number(r2.defensive_actions),
+      shotsTotal: Number(r2.shots_total),
+      touches: Number(r2.touches)
+    };
+    const rates = {
+      goals: totals.goals / divisor,
+      chancesCreated: totals.chancesCreated / divisor,
+      aerialDuelsWon: totals.aerialDuelsWon / divisor,
+      defensiveActions: totals.defensiveActions / divisor,
+      shotsTotal: totals.shotsTotal / divisor,
+      touches: totals.touches / divisor
+    };
+    return {
+      athleteId: r2.athlete_id,
+      primaryCategoryId: r2.primary_category_id,
+      matchesPlayed,
+      totals,
+      rates
+    };
+  });
+}
+function buildRadarSummary(targetAthleteId, primaryCategoryId, categoryName, allPeers, seasonYear, forcedPool) {
+  const activePeersWithMatches = allPeers.filter((p) => p.matchesPlayed > 0);
+  const sameCategoryPeers = primaryCategoryId ? activePeersWithMatches.filter((p) => p.primaryCategoryId === primaryCategoryId) : [];
+  const pool = forcedPool && forcedPool.length > 0 ? forcedPool : sameCategoryPeers.length >= 2 ? sameCategoryPeers : activePeersWithMatches;
+  const target = allPeers.find((p) => p.athleteId === targetAthleteId);
+  const matchesPlayed = target?.matchesPlayed ?? 0;
+  const benchmarkLabel = forcedPool && forcedPool.length > 0 ? "M\xE9dia do elenco monitorado" : sameCategoryPeers.length >= 2 && categoryName ? `M\xE9dia ${categoryName} (${sameCategoryPeers.length} atletas)` : activePeersWithMatches.length >= 2 ? `M\xE9dia do clube (${activePeersWithMatches.length} atletas)` : "Par\xE2metro de refer\xEAncia base";
+  const axes = RADAR_AXES_CONFIG.map((cfg) => {
+    const peerRates = pool.map((p) => p.rates[cfg.key]);
+    const peerMax = peerRates.length > 0 ? Math.max(...peerRates) : 0;
+    const scaleMax = Math.max(cfg.referenceFloorPerMatch, peerMax);
+    const peerAvg = peerRates.length > 0 ? peerRates.reduce((acc, v) => acc + v, 0) / peerRates.length : 0;
+    const rawTotal = target?.totals[cfg.key] ?? 0;
+    const perMatchAvg = target?.rates[cfg.key] ?? 0;
+    const valuePct = matchesPlayed > 0 ? Math.min(100, Math.round(perMatchAvg / scaleMax * 1e3) / 10) : 0;
+    const benchmarkPct = pool.length > 0 ? Math.min(100, Math.round(peerAvg / scaleMax * 1e3) / 10) : 0;
+    return {
+      key: cfg.key,
+      label: cfg.label,
+      shortLabel: cfg.shortLabel,
+      valuePct,
+      benchmarkPct,
+      rawTotal,
+      perMatchAvg: Number(perMatchAvg.toFixed(2)),
+      scaleMaxPerMatch: Number(scaleMax.toFixed(2))
+    };
+  });
+  const idxPct = matchesPlayed > 0 ? Number((axes.reduce((acc, a) => acc + a.valuePct, 0) / axes.length).toFixed(1)) : null;
+  return {
+    seasonYear: seasonYear ?? null,
+    matchesPlayed,
+    idxPct,
+    benchmarkLabel,
+    peerCount: pool.length,
+    axes
+  };
+}
+async function getAthleteProfileOverview(input2) {
+  const athlete = await findAthleteById(input2.athleteId, input2.clubId);
+  if (!athlete) return null;
+  const [
+    guardians,
+    consents,
+    documents,
+    readiness,
+    governance,
+    growthRowsRes,
+    peerRadar
+  ] = await Promise.all([
+    input2.canReadGuardiansLgpd ? listGuardiansByAthlete(athlete.id) : Promise.resolve([]),
+    listLgpdConsentsByAthlete(athlete.id),
+    listAthleteDocuments(athlete.id),
+    getNonClinicalReadiness(athlete.id, input2.clubId),
+    getGrowthGovernanceSummary(athlete.id, input2.clubId),
+    dbQuery(
+      `
+      SELECT
+        id, assessed_at, is_date_pending,
+        age_chronological_years::TEXT,
+        height_cm::TEXT, weight_kg::TEXT, tanner_stage,
+        escanometria_mid_cm::TEXT, escanometria_mie_cm::TEXT, escanometria_diff_cm::TEXT,
+        bone_age_method, bone_age_min_years::TEXT, bone_age_max_years::TEXT, bone_age_avg_years::TEXT
+      FROM public.growth_assessments
+      WHERE athlete_id = $1 AND club_id = $2
+      ORDER BY assessed_at ASC NULLS LAST, created_at ASC
+      `,
+      [athlete.id, input2.clubId]
+    ),
+    fetchClubPeerRadarStats(input2.clubId, input2.seasonYear)
+  ]);
+  const primaryGuardianRow = guardians.find((g) => g.isPrimaryLegalGuardian) ?? guardians[0] ?? null;
+  const verifiedDocs = documents.filter((d) => d.status === "verificado");
+  const pendingDocs = documents.filter(
+    (d) => d.status === "pendente" || d.status === "em_analise"
+  );
+  const activeConsent = consents.find((c) => c.status === "ativo" && !c.revokedAt) ?? consents[0] ?? null;
+  const rows = growthRowsRes.rows;
+  const heightSeries = rows.filter((r2) => r2.height_cm !== null).map((r2) => ({
+    id: r2.id,
+    assessedAt: r2.assessed_at ? formatDateOnly2(r2.assessed_at) : null,
+    isDatePending: r2.is_date_pending || !r2.assessed_at,
+    ageChronologicalYears: r2.age_chronological_years !== null ? Number(r2.age_chronological_years) : null,
+    heightCm: Number(r2.height_cm),
+    weightKg: r2.weight_kg !== null ? Number(r2.weight_kg) : null,
+    tannerStage: r2.tanner_stage
+  }));
+  const rowsDesc = rows.slice().reverse();
+  const latestHeightRow = rowsDesc.find((r2) => r2.height_cm !== null);
+  const latestWeightRow = rowsDesc.find((r2) => r2.weight_kg !== null);
+  const latestTannerRow = rowsDesc.find((r2) => r2.tanner_stage !== null);
+  const latestEscRow = rowsDesc.find(
+    (r2) => r2.escanometria_mid_cm !== null && r2.escanometria_mie_cm !== null
+  );
+  const latestBoneRow = rowsDesc.find(
+    (r2) => r2.bone_age_avg_years !== null || r2.bone_age_min_years !== null || r2.bone_age_max_years !== null
+  );
+  const radar = buildRadarSummary(
+    athlete.id,
+    athlete.primaryCategoryId,
+    athlete.primaryCategoryName,
+    peerRadar,
+    input2.seasonYear
+  );
+  return {
+    athlete,
+    governanceCard: {
+      guardianRestricted: !input2.canReadGuardiansLgpd,
+      primaryGuardian: primaryGuardianRow ? {
+        fullName: primaryGuardianRow.fullName,
+        relationship: primaryGuardianRow.relationship
+      } : null,
+      documents: {
+        total: documents.length,
+        verified: verifiedDocs.length,
+        pendingOrReview: pendingDocs.length,
+        summaryLabels: documents.slice(0, 3).map((d) => d.title)
+      },
+      lgpd: {
+        status: activeConsent?.status ?? athlete.latestLgpdStatus,
+        validUntil: activeConsent?.validUntil ?? null,
+        consentVersion: activeConsent?.consentVersion ?? null
+      }
+    },
+    readiness,
+    growth: {
+      governance,
+      latestHeightCm: latestHeightRow?.height_cm ? Number(latestHeightRow.height_cm) : null,
+      latestHeightDate: latestHeightRow?.assessed_at ? formatDateOnly2(latestHeightRow.assessed_at) : null,
+      latestWeightKg: latestWeightRow?.weight_kg ? Number(latestWeightRow.weight_kg) : null,
+      latestTannerStage: latestTannerRow?.tanner_stage ?? null,
+      latestEscanometria: latestEscRow ? {
+        midCm: Number(latestEscRow.escanometria_mid_cm),
+        mieCm: Number(latestEscRow.escanometria_mie_cm),
+        diffCm: latestEscRow.escanometria_diff_cm !== null ? Number(latestEscRow.escanometria_diff_cm) : null,
+        assessedAt: latestEscRow.assessed_at ? formatDateOnly2(latestEscRow.assessed_at) : null
+      } : null,
+      latestBoneAge: latestBoneRow ? {
+        method: latestBoneRow.bone_age_method,
+        minYears: latestBoneRow.bone_age_min_years !== null ? Number(latestBoneRow.bone_age_min_years) : null,
+        maxYears: latestBoneRow.bone_age_max_years !== null ? Number(latestBoneRow.bone_age_max_years) : null,
+        avgYears: latestBoneRow.bone_age_avg_years !== null ? Number(latestBoneRow.bone_age_avg_years) : null,
+        assessedAt: latestBoneRow.assessed_at ? formatDateOnly2(latestBoneRow.assessed_at) : null,
+        chronologicalYears: latestBoneRow.age_chronological_years !== null ? Number(latestBoneRow.age_chronological_years) : null
+      } : null,
+      heightSeries
+    },
+    radar
+  };
+}
+async function verifyAthleteScopeAccess(params) {
+  if (params.isOnlyGuardian) {
+    return isUserGuardianOfAthlete(params.userId, params.athlete.id);
+  }
+  if (params.scopedCategoryIds.length > 0 && params.athlete.primaryCategoryId && !params.scopedCategoryIds.includes(params.athlete.primaryCategoryId)) {
+    return false;
+  }
+  return true;
+}
+async function getSingleAthleteComparisonData(input2) {
+  const scoutParams = [input2.athlete.id, input2.clubId];
+  let seasonSql = "";
+  if (input2.seasonYear !== void 0) {
+    scoutParams.push(input2.seasonYear);
+    seasonSql = `AND ms.season_year = $${scoutParams.length}`;
+  }
+  const [readiness, governance, growthLatestRes, scoutRes, bioRes] = await Promise.all([
+    getNonClinicalReadiness(input2.athlete.id, input2.clubId),
+    getGrowthGovernanceSummary(input2.athlete.id, input2.clubId),
+    dbQuery(
+      `
+      SELECT
+        (SELECT height_cm::TEXT FROM public.growth_assessments WHERE athlete_id = $1 AND club_id = $2 AND height_cm IS NOT NULL ORDER BY assessed_at DESC NULLS FIRST, created_at DESC LIMIT 1) AS latest_height_cm,
+        (SELECT weight_kg::TEXT FROM public.growth_assessments WHERE athlete_id = $1 AND club_id = $2 AND weight_kg IS NOT NULL ORDER BY assessed_at DESC NULLS FIRST, created_at DESC LIMIT 1) AS latest_weight_kg,
+        (SELECT tanner_stage FROM public.growth_assessments WHERE athlete_id = $1 AND club_id = $2 AND tanner_stage IS NOT NULL ORDER BY assessed_at DESC NULLS FIRST, created_at DESC LIMIT 1) AS latest_tanner_stage
+      `,
+      [input2.athlete.id, input2.clubId]
+    ),
+    dbQuery(
+      `
+      SELECT
+        COALESCE(SUM(ms.aggregated_match_count) FILTER (WHERE ms.is_wo = FALSE), 0)::TEXT AS matches_played,
+        COALESCE(SUM(ms.goals), 0)::TEXT AS goals,
+        COALESCE(SUM(ms.assists), 0)::TEXT AS assists,
+        COALESCE(SUM(ms.xg), 0)::TEXT AS total_xg,
+        COALESCE(SUM(ms.shots_total), 0)::TEXT AS shots_total,
+        COALESCE(SUM(ms.shots_on_target), 0)::TEXT AS shots_on_target,
+        ROUND(AVG(ms.scout_rating) FILTER (WHERE ms.scout_rating IS NOT NULL), 2)::TEXT AS avg_scout_rating,
+        CASE
+          WHEN COUNT(*) FILTER (WHERE ms.match_result IN ('V', 'E', 'D') AND ms.is_wo = FALSE) > 0
+          THEN ROUND(
+            (
+              (
+                COUNT(*) FILTER (WHERE ms.match_result = 'V' AND ms.is_wo = FALSE) * 3.0 +
+                COUNT(*) FILTER (WHERE ms.match_result = 'E' AND ms.is_wo = FALSE) * 1.0
+              ) /
+              (COUNT(*) FILTER (WHERE ms.match_result IN ('V', 'E', 'D') AND ms.is_wo = FALSE) * 3.0)
+            ) * 100.0,
+            1
+          )::TEXT
+          ELSE NULL
+        END AS points_efficiency_pct
+      FROM public.matches_scout ms
+      WHERE ms.athlete_id = $1 AND ms.club_id = $2 ${seasonSql}
+      `,
+      scoutParams
+    ),
+    input2.canReadClinical ? dbQuery(
+      `
+          SELECT assessed_at, body_fat_pct::TEXT, skeletal_muscle_mass_kg::TEXT
+          FROM public.bioimpedance_assessments
+          WHERE athlete_id = $1 AND club_id = $2
+          ORDER BY assessed_at DESC
+          LIMIT 1
+          `,
+      [input2.athlete.id, input2.clubId]
+    ) : Promise.resolve({ rows: [] })
+  ]);
+  const gLatest = growthLatestRes.rows[0];
+  const latestHeightCm = gLatest?.latest_height_cm ? Number(gLatest.latest_height_cm) : null;
+  const sRow = scoutRes.rows[0];
+  const goals = Number(sRow?.goals ?? 0);
+  const assists = Number(sRow?.assists ?? 0);
+  const shotsTotal = Number(sRow?.shots_total ?? 0);
+  const shotsOnTarget = Number(sRow?.shots_on_target ?? 0);
+  const bioRow = bioRes.rows[0];
+  const radar = buildRadarSummary(
+    input2.athlete.id,
+    input2.athlete.primaryCategoryId,
+    input2.athlete.primaryCategoryName,
+    input2.peerRadar,
+    input2.seasonYear,
+    input2.sharedRadarPool
+  );
+  return {
+    athlete: input2.athlete,
+    readiness,
+    growth: {
+      latestHeightCm,
+      heightGainCm: governance.heightGainCm,
+      latestWeightKg: gLatest?.latest_weight_kg ? Number(gLatest.latest_weight_kg) : null,
+      tannerStage: gLatest?.latest_tanner_stage ?? null
+    },
+    scout: {
+      matchesPlayed: Number(sRow?.matches_played ?? 0),
+      goals,
+      assists,
+      goalContributions: goals + assists,
+      totalXg: Number(Number(sRow?.total_xg ?? 0).toFixed(2)),
+      pointsEfficiencyPct: sRow?.points_efficiency_pct !== null && sRow?.points_efficiency_pct !== void 0 ? Number(sRow.points_efficiency_pct) : null,
+      avgScoutRating: sRow?.avg_scout_rating !== null && sRow?.avg_scout_rating !== void 0 ? Number(sRow.avg_scout_rating) : null,
+      shotsTotal,
+      shotsOnTarget,
+      shotAccuracyPct: shotsTotal > 0 ? Number((shotsOnTarget / shotsTotal * 100).toFixed(1)) : null
+    },
+    bioimpedance: input2.canReadClinical && bioRow ? {
+      assessedAt: bioRow.assessed_at.toISOString(),
+      bodyFatPct: Number(bioRow.body_fat_pct),
+      skeletalMuscleMassKg: Number(bioRow.skeletal_muscle_mass_kg)
+    } : null,
+    radar
+  };
+}
+async function getAthletesComparisonData(input2) {
+  const [peerRadar, seasonsRes] = await Promise.all([
+    fetchClubPeerRadarStats(input2.clubId, input2.seasonYear),
+    dbQuery(
+      `
+      SELECT DISTINCT season_year
+      FROM public.matches_scout
+      WHERE club_id = $1 AND athlete_id IN ($2, $3)
+      ORDER BY season_year DESC
+      `,
+      [input2.clubId, input2.athleteA.id, input2.athleteB.id]
+    )
+  ]);
+  const activePeers = peerRadar.filter((p) => p.matchesPlayed > 0);
+  const sameCategoryPool = input2.athleteA.primaryCategoryId && input2.athleteA.primaryCategoryId === input2.athleteB.primaryCategoryId ? activePeers.filter((p) => p.primaryCategoryId === input2.athleteA.primaryCategoryId) : activePeers;
+  const sharedRadarPool = sameCategoryPool.length > 0 ? sameCategoryPool : activePeers;
+  const [athleteAData, athleteBData] = await Promise.all([
+    getSingleAthleteComparisonData({
+      athlete: input2.athleteA,
+      clubId: input2.clubId,
+      seasonYear: input2.seasonYear,
+      canReadClinical: input2.canReadClinical,
+      peerRadar,
+      sharedRadarPool
+    }),
+    getSingleAthleteComparisonData({
+      athlete: input2.athleteB,
+      clubId: input2.clubId,
+      seasonYear: input2.seasonYear,
+      canReadClinical: input2.canReadClinical,
+      peerRadar,
+      sharedRadarPool
+    })
+  ]);
+  const benchmarkLabel = input2.athleteA.primaryCategoryName && input2.athleteA.primaryCategoryId === input2.athleteB.primaryCategoryId ? `Escala comparativa \xB7 ${input2.athleteA.primaryCategoryName}` : "Escala comparativa \xB7 Elenco do clube";
+  return {
+    seasonYear: input2.seasonYear ?? null,
+    availableSeasons: seasonsRes.rows.map((r2) => r2.season_year),
+    clinicalAccessRestricted: !input2.canReadClinical,
+    benchmarkLabel,
+    athleteA: athleteAData,
+    athleteB: athleteBData
+  };
+}
+
+// server/controllers/squadOverviewController.ts
+async function getSquadOverviewHandler(req, res, next) {
+  try {
+    const clubCtx = req.clubContext;
+    const user = req.authUser;
+    const q = req.query;
+    const isOnlyGuardian = clubCtx.roles.length === 1 && clubCtx.roles[0] === "responsavel_legal";
+    const data = await getSquadOverview({
+      clubId: clubCtx.clubId,
+      scopedCategoryIds: clubCtx.scopedCategoryIds,
+      guardianUserId: isOnlyGuardian ? user.id : void 0,
+      categoryId: q.categoryId,
+      search: q.search,
+      aptitude: q.aptitude,
+      seasonYear: q.seasonYear
+    });
+    res.status(200).json({ data });
+  } catch (err) {
+    next(err);
+  }
+}
+async function getAthleteProfileOverviewHandler(req, res, next) {
+  try {
+    const clubCtx = req.clubContext;
+    const q = req.query;
+    const canReadGuardiansLgpd = clubCtx.roles.some(
+      (r2) => ["coordenador_tecnico", "diretor", "medico_fisiologia", "responsavel_legal"].includes(r2)
+    );
+    const data = await getAthleteProfileOverview({
+      athleteId: req.params.athleteId,
+      clubId: clubCtx.clubId,
+      seasonYear: q.seasonYear,
+      canReadGuardiansLgpd
+    });
+    if (!data) {
+      throw new NotFoundError("Atleta n\xE3o encontrado no clube selecionado.", "ATHLETE_NOT_FOUND");
+    }
+    await recordAuditTrail(req, {
+      action: "READ",
+      resourceTable: "athletes",
+      resourceId: req.params.athleteId,
+      athleteId: req.params.athleteId
+    });
+    res.status(200).json({ data });
+  } catch (err) {
+    next(err);
+  }
+}
+async function compareAthletesHandler(req, res, next) {
+  try {
+    const clubCtx = req.clubContext;
+    const user = req.authUser;
+    const q = req.query;
+    const [athleteA, athleteB] = await Promise.all([
+      findAthleteById(q.athleteAId, clubCtx.clubId),
+      findAthleteById(q.athleteBId, clubCtx.clubId)
+    ]);
+    if (!athleteA || !athleteB) {
+      throw new NotFoundError(
+        "Um ou ambos os atletas informados n\xE3o foram encontrados neste clube.",
+        "ATHLETE_NOT_FOUND"
+      );
+    }
+    const isOnlyGuardian = clubCtx.roles.length === 1 && clubCtx.roles[0] === "responsavel_legal";
+    const [canAccessA, canAccessB] = await Promise.all([
+      verifyAthleteScopeAccess({
+        athlete: athleteA,
+        userId: user.id,
+        isOnlyGuardian,
+        scopedCategoryIds: clubCtx.scopedCategoryIds
+      }),
+      verifyAthleteScopeAccess({
+        athlete: athleteB,
+        userId: user.id,
+        isOnlyGuardian,
+        scopedCategoryIds: clubCtx.scopedCategoryIds
+      })
+    ]);
+    if (!canAccessA || !canAccessB) {
+      throw new ForbiddenError(
+        "Usu\xE1rio n\xE3o possui permiss\xE3o para comparar um dos atletas selecionados.",
+        "ATHLETE_COMPARE_FORBIDDEN"
+      );
+    }
+    const canReadClinical = clubCtx.roles.some(
+      (r2) => r2 === "medico_fisiologia" || r2 === "responsavel_legal"
+    );
+    const comparison = await getAthletesComparisonData({
+      clubId: clubCtx.clubId,
+      athleteA,
+      athleteB,
+      seasonYear: q.seasonYear,
+      canReadClinical
+    });
+    await recordAuditTrail(req, {
+      action: "READ",
+      resourceTable: "athletes",
+      athleteId: athleteA.id,
+      sensitiveHealthAccess: canReadClinical,
+      changesJson: { comparedWithAthleteId: athleteB.id }
+    });
+    res.status(200).json({ data: comparison });
   } catch (err) {
     next(err);
   }
@@ -185178,12 +187327,14 @@ async function createOnboardingClubHandler(req, res, next) {
       throw new UnauthorizedError();
     }
     const body = req.body;
+    const validatedLogo = validateImageStorageValue(body.logoStorageKey ?? null);
     const club = await createClubWithDirector({
       name: body.name,
       shortCode: body.shortCode,
       country: body.country || "Brasil",
       city: body.city ?? null,
       stateUf: body.stateUf ? body.stateUf.toUpperCase() : null,
+      logoStorageKey: validatedLogo,
       directorUserId: req.authUser.id
     });
     await recordAuditTrail(req, {
@@ -185193,10 +187344,51 @@ async function createOnboardingClubHandler(req, res, next) {
       changesJson: {
         name: club.name,
         shortCode: club.shortCode,
+        hasLogo: Boolean(validatedLogo),
         onboardingDirectorUserId: req.authUser.id
       }
     });
     res.status(201).json({ data: club });
+  } catch (err) {
+    next(err);
+  }
+}
+async function uploadClubLogoHandler(req, res, next) {
+  try {
+    if (!req.file) {
+      throw new ValidationError("Selecione uma imagem PNG, JPEG ou WebP para o logotipo.", "FILE_REQUIRED");
+    }
+    const clubId = req.clubContext.clubId;
+    const dataUri = bufferToValidatedImageDataUri(req.file.buffer);
+    const updated = await updateClubLogo(clubId, dataUri);
+    if (!updated) {
+      throw new NotFoundError("Clube n\xE3o encontrado.", "CLUB_NOT_FOUND");
+    }
+    await recordAuditTrail(req, {
+      action: "UPDATE",
+      resourceTable: "clubs",
+      resourceId: clubId,
+      changesJson: { updatedLogo: true, sizeBytes: req.file.size }
+    });
+    res.status(200).json({ data: updated });
+  } catch (err) {
+    next(err);
+  }
+}
+async function deleteClubLogoHandler(req, res, next) {
+  try {
+    const clubId = req.clubContext.clubId;
+    const updated = await updateClubLogo(clubId, null);
+    if (!updated) {
+      throw new NotFoundError("Clube n\xE3o encontrado.", "CLUB_NOT_FOUND");
+    }
+    await recordAuditTrail(req, {
+      action: "UPDATE",
+      resourceTable: "clubs",
+      resourceId: clubId,
+      changesJson: { removedLogo: true }
+    });
+    res.status(200).json({ data: updated });
   } catch (err) {
     next(err);
   }
@@ -185459,6 +187651,24 @@ var uploadSpreadsheet = (0, import_multer2.default)({
     cb(null, true);
   }
 });
+var ALLOWED_IMAGE_MIMES = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/jpg", "image/webp"]);
+var uploadImage = (0, import_multer2.default)({
+  storage: import_multer2.default.memoryStorage(),
+  limits: {
+    fileSize: MAX_IMAGE_FILE_BYTES,
+    files: 1
+  },
+  fileFilter: (_req, file2, cb) => {
+    const lower2 = file2.originalname.toLowerCase();
+    const validExt = lower2.endsWith(".png") || lower2.endsWith(".jpg") || lower2.endsWith(".jpeg") || lower2.endsWith(".webp");
+    const validMime = !file2.mimetype || ALLOWED_IMAGE_MIMES.has(file2.mimetype.toLowerCase());
+    if (!validExt || !validMime) {
+      cb(new ValidationError("Envie apenas imagens v\xE1lidas nos formatos PNG, JPEG ou WebP."));
+      return;
+    }
+    cb(null, true);
+  }
+});
 var apiRouter = (0, import_express.Router)();
 apiRouter.get("/health", healthCheckHandler);
 apiRouter.get("/status", statusCheckHandler);
@@ -185479,6 +187689,21 @@ apiRouter.get(
   validateRequest({ params: uuidParamSchema("clubId") }),
   requireClubScope,
   listClubCategoriesHandler
+);
+apiRouter.post(
+  "/clubs/:clubId/logo",
+  validateRequest({ params: uuidParamSchema("clubId") }),
+  requireClubScope,
+  requireRoles("diretor", "coordenador_tecnico"),
+  uploadImage.single("file"),
+  uploadClubLogoHandler
+);
+apiRouter.delete(
+  "/clubs/:clubId/logo",
+  validateRequest({ params: uuidParamSchema("clubId") }),
+  requireClubScope,
+  requireRoles("diretor", "coordenador_tecnico"),
+  deleteClubLogoHandler
 );
 apiRouter.get(
   "/clubs/:clubId/memberships",
@@ -185537,9 +187762,19 @@ apiRouter.delete(
 );
 apiRouter.use(requireClubScope);
 apiRouter.get(
+  "/squad/overview",
+  validateRequest({ query: squadOverviewQuerySchema }),
+  getSquadOverviewHandler
+);
+apiRouter.get(
   "/athletes",
   validateRequest({ query: listAthletesQuerySchema }),
   listAthletesHandler
+);
+apiRouter.get(
+  "/athletes/compare",
+  validateRequest({ query: compareAthletesQuerySchema }),
+  compareAthletesHandler
 );
 apiRouter.post(
   "/athletes",
@@ -185553,12 +187788,33 @@ apiRouter.get(
   requireAthleteAccess(),
   getAthleteHandler
 );
+apiRouter.get(
+  "/athletes/:athleteId/profile-overview",
+  validateRequest({ params: athleteIdParamSchema, query: athleteProfileOverviewQuerySchema }),
+  requireAthleteAccess(),
+  getAthleteProfileOverviewHandler
+);
 apiRouter.patch(
   "/athletes/:athleteId",
   requireRoles("coordenador_tecnico", "diretor", "scout_analista"),
   validateRequest({ params: athleteIdParamSchema, body: updateAthleteSchema }),
   requireAthleteAccess(),
   updateAthleteHandler
+);
+apiRouter.post(
+  "/athletes/:athleteId/photo",
+  requireRoles("coordenador_tecnico", "diretor", "scout_analista"),
+  validateRequest({ params: athleteIdParamSchema }),
+  requireAthleteAccess(),
+  uploadImage.single("file"),
+  uploadAthletePhotoHandler
+);
+apiRouter.delete(
+  "/athletes/:athleteId/photo",
+  requireRoles("coordenador_tecnico", "diretor", "scout_analista"),
+  validateRequest({ params: athleteIdParamSchema }),
+  requireAthleteAccess(),
+  deleteAthletePhotoHandler
 );
 apiRouter.get(
   "/athletes/:athleteId/guardians",
@@ -185695,6 +187951,12 @@ apiRouter.get(
   requireRoles("coordenador_tecnico", "diretor", "scout_analista", "medico_fisiologia"),
   validateRequest({ params: uuidParamSchema("matchId") }),
   getMatchDetailHandler
+);
+apiRouter.patch(
+  "/matches/:matchId",
+  requireRoles("coordenador_tecnico", "diretor", "scout_analista"),
+  validateRequest({ params: uuidParamSchema("matchId"), body: updateMatchScoutSchema }),
+  updateMatchHandler
 );
 apiRouter.delete(
   "/matches/:matchId",

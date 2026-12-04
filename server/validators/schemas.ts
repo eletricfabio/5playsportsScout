@@ -81,6 +81,7 @@ export const createOnboardingClubSchema = z.object({
   country: z.string().trim().min(2).max(80).default('Brasil'),
   city: z.string().trim().max(100).nullable().optional().default(null),
   stateUf: z.string().trim().max(4).nullable().optional().default(null),
+  logoStorageKey: z.string().trim().max(720_000).nullable().optional().default(null),
 });
 
 export const createInvitationSchema = z.object({
@@ -99,6 +100,23 @@ export const listAthletesQuerySchema = paginationQuerySchema.extend({
   activeOnly: booleanQuerySchema.optional(),
 });
 
+export const squadOverviewQuerySchema = z.object({
+  categoryId: z.string().uuid().optional(),
+  search: z.string().trim().max(100).optional(),
+  aptitude: z.enum([...APTITUDE_STATUSES, 'pendente']).optional(),
+  seasonYear: z.coerce.number().int().min(2000).max(2100).optional(),
+});
+
+export const athleteProfileOverviewQuerySchema = z.object({
+  seasonYear: z.coerce.number().int().min(2000).max(2100).optional(),
+});
+
+export const compareAthletesQuerySchema = z.object({
+  athleteAId: z.string().uuid('Identificador athleteAId inválido.'),
+  athleteBId: z.string().uuid('Identificador athleteBId inválido.'),
+  seasonYear: z.coerce.number().int().min(2000).max(2100).optional(),
+});
+
 export const createAthleteSchema = z
   .object({
     primaryCategoryId: z.string().uuid().nullable().optional(),
@@ -113,7 +131,7 @@ export const createAthleteSchema = z
     secondaryPosition: z.enum(TACTICAL_POSITIONS).nullable().optional(),
     bondType: z.string().trim().max(80).nullable().optional(),
     contractEndDate: dateOnlySchema.nullable().optional(),
-    photoStorageKey: z.string().trim().max(500).nullable().optional(),
+    photoStorageKey: z.string().trim().max(720_000).nullable().optional(),
     isFollowed: z.boolean().optional(),
   })
   .refine(
@@ -137,7 +155,7 @@ export const updateAthleteSchema = z
     secondaryPosition: z.enum(TACTICAL_POSITIONS).nullable().optional(),
     bondType: z.string().trim().max(80).nullable().optional(),
     contractEndDate: dateOnlySchema.nullable().optional(),
-    photoStorageKey: z.string().trim().max(500).nullable().optional(),
+    photoStorageKey: z.string().trim().max(720_000).nullable().optional(),
     isFollowed: z.boolean().optional(),
     isActive: z.boolean().optional(),
   })
@@ -274,6 +292,43 @@ export const scoutMetricsQuerySchema = z.object({
   toDate: dateOnlySchema.optional(),
 });
 
+const nullableNonNegInt = z.number().int().min(0).max(100_000).nullable().optional();
+const nullableNonNegDecimal = z.number().min(0).max(10_000).nullable().optional();
+
+const matchScoutMetricsFields = {
+  penaltyGoals: nullableNonNegInt,
+  npxg: nullableNonNegDecimal,
+  headedShots: nullableNonNegInt,
+  passesCompleted: nullableNonNegInt,
+  passesAttempted: nullableNonNegInt,
+  longPassesCompleted: nullableNonNegInt,
+  longPassesAttempted: nullableNonNegInt,
+  lineBreakingPasses: nullableNonNegInt,
+  bigChancesCreated: nullableNonNegInt,
+  crossesCompleted: nullableNonNegInt,
+  crossesAttempted: nullableNonNegInt,
+  duelsWon: nullableNonNegInt,
+  duelsAttempted: nullableNonNegInt,
+  aerialDuelsAttempted: nullableNonNegInt,
+  touchesInOppBox: nullableNonNegInt,
+  dispossessed: nullableNonNegInt,
+  foulsWon: nullableNonNegInt,
+  penaltiesWon: nullableNonNegInt,
+  tackles: nullableNonNegInt,
+  interceptions: nullableNonNegInt,
+  shotsBlocked: nullableNonNegInt,
+  foulsCommitted: nullableNonNegInt,
+  ballRecoveries: nullableNonNegInt,
+  recoveriesFinalThird: nullableNonNegInt,
+  dribbledPast: nullableNonNegInt,
+  clearances: nullableNonNegInt,
+  cleanSheets: nullableNonNegInt,
+  goalsConceded: nullableNonNegInt,
+  xgConceded: nullableNonNegDecimal,
+  yellowCards: nullableNonNegInt,
+  redCards: nullableNonNegInt,
+};
+
 export const createMatchScoutSchema = z
   .object({
     categoryId: z.string().uuid().nullable().optional(),
@@ -292,7 +347,7 @@ export const createMatchScoutSchema = z
     aggregatedMatchCount: z.number().int().min(1).max(200).optional().default(1),
     isWo: z.boolean().default(false),
     woReason: z.string().trim().max(400).nullable().optional(),
-    minutesPlayed: z.number().int().min(0).max(600).default(0),
+    minutesPlayed: z.number().int().min(0).max(30_000).default(0),
     isStarter: z.boolean().default(true),
     positionPlayed: z.enum(TACTICAL_POSITIONS).nullable().optional(),
     scoutRating: z.number().min(0).max(10).nullable().optional(),
@@ -309,6 +364,7 @@ export const createMatchScoutSchema = z
     defensiveActions: z.number().int().min(0).nullable().optional(),
     dribblesAttempted: z.number().int().min(0).nullable().optional(),
     dribblesCompleted: z.number().int().min(0).nullable().optional(),
+    ...matchScoutMetricsFields,
     notes: z.string().trim().max(1000).nullable().optional(),
   })
   .refine(
@@ -320,6 +376,10 @@ export const createMatchScoutSchema = z
       path: ['aggregatedMatchCount'],
     },
   )
+  .refine((d) => d.isAggregated || d.minutesPlayed <= 600, {
+    message: 'Partida unitária não pode exceder 600 minutos. Para temporada/bloco, marque Registro Agregado.',
+    path: ['minutesPlayed'],
+  })
   .refine((d) => !d.isWo || ((d.matchResult === 'WO' || d.matchResult === undefined || d.matchResult === null) && d.minutesPlayed === 0), {
     message: 'Registros W.O. devem ter matchResult = WO e minutesPlayed = 0.',
     path: ['isWo'],
@@ -330,14 +390,171 @@ export const createMatchScoutSchema = z
   })
   .refine(
     (d) =>
-      d.dribblesAttempted === undefined ||
-      d.dribblesAttempted === null ||
-      d.dribblesCompleted === undefined ||
-      d.dribblesCompleted === null ||
+      d.dribblesAttempted == null ||
+      d.dribblesCompleted == null ||
       d.dribblesCompleted <= d.dribblesAttempted,
     {
       message: 'dribblesCompleted não pode superar dribblesAttempted.',
       path: ['dribblesCompleted'],
+    },
+  )
+  .refine(
+    (d) =>
+      d.passesAttempted == null ||
+      d.passesCompleted == null ||
+      d.passesCompleted <= d.passesAttempted,
+    {
+      message: 'passesCompleted não pode superar passesAttempted.',
+      path: ['passesCompleted'],
+    },
+  )
+  .refine(
+    (d) =>
+      d.longPassesAttempted == null ||
+      d.longPassesCompleted == null ||
+      d.longPassesCompleted <= d.longPassesAttempted,
+    {
+      message: 'longPassesCompleted não pode superar longPassesAttempted.',
+      path: ['longPassesCompleted'],
+    },
+  )
+  .refine(
+    (d) =>
+      d.crossesAttempted == null ||
+      d.crossesCompleted == null ||
+      d.crossesCompleted <= d.crossesAttempted,
+    {
+      message: 'crossesCompleted não pode superar crossesAttempted.',
+      path: ['crossesCompleted'],
+    },
+  )
+  .refine(
+    (d) =>
+      d.duelsAttempted == null ||
+      d.duelsWon == null ||
+      d.duelsWon <= d.duelsAttempted,
+    {
+      message: 'duelsWon não pode superar duelsAttempted.',
+      path: ['duelsWon'],
+    },
+  )
+  .refine(
+    (d) =>
+      d.aerialDuelsAttempted == null ||
+      d.aerialDuelsWon == null ||
+      d.aerialDuelsWon <= d.aerialDuelsAttempted,
+    {
+      message: 'aerialDuelsWon não pode superar aerialDuelsAttempted.',
+      path: ['aerialDuelsWon'],
+    },
+  );
+
+export const updateMatchScoutSchema = z
+  .object({
+    categoryId: z.string().uuid().nullable().optional(),
+    teamPlayedName: z.string().trim().min(2).max(160).optional(),
+    matchDate: dateOnlySchema.optional(),
+    seasonYear: z.number().int().min(2000).max(2100).optional(),
+    competitionName: z.string().trim().min(2).max(180).optional(),
+    matchContext: z.enum(MATCH_CONTEXTS).optional(),
+    matchPhase: z.enum(MATCH_PHASES).optional(),
+    isKnockout: z.boolean().optional(),
+    opponentName: z.string().trim().min(2).max(160).optional(),
+    goalsFor: z.number().int().min(0).nullable().optional(),
+    goalsAgainst: z.number().int().min(0).nullable().optional(),
+    matchResult: z.enum(MATCH_OUTCOMES).nullable().optional(),
+    isAggregated: z.boolean().optional(),
+    aggregatedMatchCount: z.number().int().min(1).max(200).optional(),
+    isWo: z.boolean().optional(),
+    woReason: z.string().trim().max(240).nullable().optional(),
+    minutesPlayed: z.number().int().min(0).max(30_000).optional(),
+    isStarter: z.boolean().optional(),
+    positionPlayed: z.enum(TACTICAL_POSITIONS).nullable().optional(),
+    scoutRating: z.number().min(0).max(10).nullable().optional(),
+    goals: z.number().int().min(0).optional(),
+    assists: z.number().int().min(0).optional(),
+    xg: z.number().min(0).nullable().optional(),
+    xgot: z.number().min(0).nullable().optional(),
+    xa: z.number().min(0).nullable().optional(),
+    shotsTotal: z.number().int().min(0).optional(),
+    shotsOnTarget: z.number().int().min(0).optional(),
+    touches: z.number().int().min(0).nullable().optional(),
+    chancesCreated: z.number().int().min(0).nullable().optional(),
+    aerialDuelsWon: z.number().int().min(0).nullable().optional(),
+    defensiveActions: z.number().int().min(0).nullable().optional(),
+    dribblesAttempted: z.number().int().min(0).nullable().optional(),
+    dribblesCompleted: z.number().int().min(0).nullable().optional(),
+    ...matchScoutMetricsFields,
+    notes: z.string().trim().max(1000).nullable().optional(),
+  })
+  .refine(
+    (d) =>
+      d.shotsTotal === undefined ||
+      d.shotsOnTarget === undefined ||
+      d.shotsOnTarget <= d.shotsTotal,
+    {
+      message: 'shotsOnTarget não pode superar shotsTotal.',
+      path: ['shotsOnTarget'],
+    },
+  )
+  .refine(
+    (d) =>
+      d.dribblesAttempted == null ||
+      d.dribblesCompleted == null ||
+      d.dribblesCompleted <= d.dribblesAttempted,
+    {
+      message: 'dribblesCompleted não pode superar dribblesAttempted.',
+      path: ['dribblesCompleted'],
+    },
+  )
+  .refine(
+    (d) =>
+      d.passesAttempted == null ||
+      d.passesCompleted == null ||
+      d.passesCompleted <= d.passesAttempted,
+    {
+      message: 'passesCompleted não pode superar passesAttempted.',
+      path: ['passesCompleted'],
+    },
+  )
+  .refine(
+    (d) =>
+      d.longPassesAttempted == null ||
+      d.longPassesCompleted == null ||
+      d.longPassesCompleted <= d.longPassesAttempted,
+    {
+      message: 'longPassesCompleted não pode superar longPassesAttempted.',
+      path: ['longPassesCompleted'],
+    },
+  )
+  .refine(
+    (d) =>
+      d.crossesAttempted == null ||
+      d.crossesCompleted == null ||
+      d.crossesCompleted <= d.crossesAttempted,
+    {
+      message: 'crossesCompleted não pode superar crossesAttempted.',
+      path: ['crossesCompleted'],
+    },
+  )
+  .refine(
+    (d) =>
+      d.duelsAttempted == null ||
+      d.duelsWon == null ||
+      d.duelsWon <= d.duelsAttempted,
+    {
+      message: 'duelsWon não pode superar duelsAttempted.',
+      path: ['duelsWon'],
+    },
+  )
+  .refine(
+    (d) =>
+      d.aerialDuelsAttempted == null ||
+      d.aerialDuelsWon == null ||
+      d.aerialDuelsWon <= d.aerialDuelsAttempted,
+    {
+      message: 'aerialDuelsWon não pode superar aerialDuelsAttempted.',
+      path: ['aerialDuelsWon'],
     },
   );
 

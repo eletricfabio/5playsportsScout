@@ -230,7 +230,12 @@ async function processSingleRow(
           pickCell(row.normalized, ['chances_created', 'chances_criadas']),
         ),
         aerialDuelsWon: parseNullableInt(
-          pickCell(row.normalized, ['aerial_duels_won', 'duelos_aereos']),
+          pickCell(row.normalized, [
+            'aerial_duels_won',
+            'disputas_aereas_vencidas',
+            'duelos_aereos_vencidos',
+            'duelos_aereos',
+          ]),
         ),
         defensiveActions: parseNullableInt(
           pickCell(row.normalized, ['defensive_actions', 'acoes_defensivas']),
@@ -240,6 +245,150 @@ async function processSingleRow(
         ),
         dribblesCompleted: parseNullableInt(
           pickCell(row.normalized, ['dribbles_completed', 'dribles_certos']),
+        ),
+        penaltyGoals: parseNullableInt(
+          pickCell(row.normalized, [
+            'penalty_goals',
+            'gols_penalti',
+            'gols_de_penalti',
+            'penaltis_convertidos',
+          ]),
+        ),
+        npxg: parseNullableNumber(
+          pickCell(row.normalized, ['npxg', 'xg_sem_penaltis', 'xg_sem_penalti']),
+        ),
+        headedShots: parseNullableInt(
+          pickCell(row.normalized, [
+            'headed_shots',
+            'finalizacoes_de_cabeca',
+            'finalizacoes_cabeca',
+            'chutes_cabeca',
+          ]),
+        ),
+        passesCompleted: parseNullableInt(
+          pickCell(row.normalized, [
+            'passes_completed',
+            'passes_bem_sucedidos',
+            'passes_certos',
+          ]),
+        ),
+        passesAttempted: parseNullableInt(
+          pickCell(row.normalized, ['passes_attempted', 'passes_tentados', 'total_passes']),
+        ),
+        longPassesCompleted: parseNullableInt(
+          pickCell(row.normalized, [
+            'long_passes_completed',
+            'passes_longos_certos',
+            'lancamentos_certos',
+          ]),
+        ),
+        longPassesAttempted: parseNullableInt(
+          pickCell(row.normalized, [
+            'long_passes_attempted',
+            'passes_longos_tentados',
+            'lancamentos_tentados',
+          ]),
+        ),
+        lineBreakingPasses: parseNullableInt(
+          pickCell(row.normalized, [
+            'line_breaking_passes',
+            'passes_que_quebram_linhas',
+            'passes_quebram_linhas',
+          ]),
+        ),
+        bigChancesCreated: parseNullableInt(
+          pickCell(row.normalized, ['big_chances_created', 'grandes_chances_criadas']),
+        ),
+        crossesCompleted: parseNullableInt(
+          pickCell(row.normalized, [
+            'crosses_completed',
+            'cruzamentos_bem_sucedidos',
+            'cruzamentos_certos',
+          ]),
+        ),
+        crossesAttempted: parseNullableInt(
+          pickCell(row.normalized, ['crosses_attempted', 'cruzamentos_tentados']),
+        ),
+        duelsWon: parseNullableInt(
+          pickCell(row.normalized, ['duels_won', 'disputas_ganhas', 'duelos_ganhos']),
+        ),
+        duelsAttempted: parseNullableInt(
+          pickCell(row.normalized, ['duels_attempted', 'disputas_tentadas', 'duelos_tentados']),
+        ),
+        aerialDuelsAttempted: parseNullableInt(
+          pickCell(row.normalized, [
+            'aerial_duels_attempted',
+            'disputas_aereas_tentadas',
+            'duelos_aereos_tentados',
+          ]),
+        ),
+        touchesInOppBox: parseNullableInt(
+          pickCell(row.normalized, [
+            'touches_in_opp_box',
+            'toques_na_area_adversaria',
+            'toques_area_adversaria',
+          ]),
+        ),
+        dispossessed: parseNullableInt(
+          pickCell(row.normalized, ['dispossessed', 'bolas_roubadas', 'perdas_de_posse']),
+        ),
+        foulsWon: parseNullableInt(
+          pickCell(row.normalized, ['fouls_won', 'faltas_sofridas']),
+        ),
+        penaltiesWon: parseNullableInt(
+          pickCell(row.normalized, ['penalties_won', 'penaltis_sofridos']),
+        ),
+        tackles: parseNullableInt(
+          pickCell(row.normalized, ['tackles', 'desarmes']),
+        ),
+        interceptions: parseNullableInt(
+          pickCell(row.normalized, ['interceptions', 'intercepcoes', 'interceptacoes']),
+        ),
+        shotsBlocked: parseNullableInt(
+          pickCell(row.normalized, ['shots_blocked', 'chutes_bloqueados']),
+        ),
+        foulsCommitted: parseNullableInt(
+          pickCell(row.normalized, ['fouls_committed', 'faltas', 'faltas_cometidas']),
+        ),
+        ballRecoveries: parseNullableInt(
+          pickCell(row.normalized, [
+            'ball_recoveries',
+            'recup_posse_de_bola',
+            'recuperacoes_posse',
+            'posse_recuperada',
+          ]),
+        ),
+        recoveriesFinalThird: parseNullableInt(
+          pickCell(row.normalized, [
+            'recoveries_final_third',
+            'posse_recuperada_no_terco_final',
+            'posse_terco_final',
+          ]),
+        ),
+        dribbledPast: parseNullableInt(
+          pickCell(row.normalized, ['dribbled_past', 'dribles_sofridos']),
+        ),
+        clearances: parseNullableInt(
+          pickCell(row.normalized, ['clearances', 'bolas_afastadas', 'cortes']),
+        ),
+        cleanSheets: parseNullableInt(
+          pickCell(row.normalized, ['clean_sheets', 'jogos_sem_sofrer_gols', 'clean_sheet']),
+        ),
+        goalsConceded: parseNullableInt(
+          pickCell(row.normalized, ['goals_conceded', 'gols_sofridos_em_campo', 'gols_sofridos']),
+        ),
+        xgConceded: parseNullableNumber(
+          pickCell(row.normalized, [
+            'xg_conceded',
+            'xg_contra_enquanto_em_campo',
+            'xg_contra',
+          ]),
+        ),
+        yellowCards: parseNullableInt(
+          pickCell(row.normalized, ['yellow_cards', 'cartoes_amarelos']),
+        ),
+        redCards: parseNullableInt(
+          pickCell(row.normalized, ['red_cards', 'cartoes_vermelhos']),
         ),
         notes: pickCell(row.normalized, ['notes', 'observacoes']),
       });

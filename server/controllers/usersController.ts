@@ -15,11 +15,16 @@ import {
   revokeClubInvitation,
   revokeClubMembership,
   syncFirebaseSessionUser,
+  updateClubLogo,
   updateUserProfile,
 } from '../repositories/usersRepository.ts';
 import { dispatchClubInvitationEmail } from '../services/emailService.ts';
 import type { RbacRole } from '../types/domain.ts';
-import { ConflictError, NotFoundError, UnauthorizedError } from '../utils/errors.ts';
+import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from '../utils/errors.ts';
+import {
+  bufferToValidatedImageDataUri,
+  validateImageStorageValue,
+} from '../utils/imageValidation.ts';
 
 export async function syncSessionHandler(
   req: Request,
@@ -151,7 +156,10 @@ export async function createOnboardingClubHandler(
       country: string;
       city: string | null;
       stateUf: string | null;
+      logoStorageKey?: string | null;
     };
+
+    const validatedLogo = validateImageStorageValue(body.logoStorageKey ?? null);
 
     const club = await createClubWithDirector({
       name: body.name,
@@ -159,6 +167,7 @@ export async function createOnboardingClubHandler(
       country: body.country || 'Brasil',
       city: body.city ?? null,
       stateUf: body.stateUf ? body.stateUf.toUpperCase() : null,
+      logoStorageKey: validatedLogo,
       directorUserId: req.authUser.id,
     });
 
@@ -169,11 +178,66 @@ export async function createOnboardingClubHandler(
       changesJson: {
         name: club.name,
         shortCode: club.shortCode,
+        hasLogo: Boolean(validatedLogo),
         onboardingDirectorUserId: req.authUser.id,
       },
     });
 
     res.status(201).json({ data: club });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function uploadClubLogoHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.file) {
+      throw new ValidationError('Selecione uma imagem PNG, JPEG ou WebP para o logotipo.', 'FILE_REQUIRED');
+    }
+    const clubId = req.clubContext!.clubId;
+    const dataUri = bufferToValidatedImageDataUri(req.file.buffer);
+    const updated = await updateClubLogo(clubId, dataUri);
+    if (!updated) {
+      throw new NotFoundError('Clube não encontrado.', 'CLUB_NOT_FOUND');
+    }
+
+    await recordAuditTrail(req, {
+      action: 'UPDATE',
+      resourceTable: 'clubs',
+      resourceId: clubId,
+      changesJson: { updatedLogo: true, sizeBytes: req.file.size },
+    });
+
+    res.status(200).json({ data: updated });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteClubLogoHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const clubId = req.clubContext!.clubId;
+    const updated = await updateClubLogo(clubId, null);
+    if (!updated) {
+      throw new NotFoundError('Clube não encontrado.', 'CLUB_NOT_FOUND');
+    }
+
+    await recordAuditTrail(req, {
+      action: 'UPDATE',
+      resourceTable: 'clubs',
+      resourceId: clubId,
+      changesJson: { removedLogo: true },
+    });
+
+    res.status(200).json({ data: updated });
   } catch (err) {
     next(err);
   }

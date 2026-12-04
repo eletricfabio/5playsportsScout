@@ -1,6 +1,7 @@
 import type {
   AptitudeStatus,
   CareerTier,
+  CategorySummary,
   DocumentType,
   DominantFoot,
   FinishingType,
@@ -59,6 +60,88 @@ export function formatDecimalPtBr(value: number | null | undefined, digits = 1):
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   });
+}
+
+export function formatIntegerPtBr(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '—';
+  const num = typeof value === 'number' ? value : Number(value);
+  if (Number.isNaN(num)) return '—';
+  return Math.round(num).toLocaleString('pt-BR');
+}
+
+export function formatAgeYearsMonthsPtBr(birthDate: string | null | undefined): string {
+  if (!birthDate) return '—';
+  const datePart = birthDate.slice(0, 10);
+  const parts = datePart.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return '—';
+  const [y, m, d] = parts;
+  const now = new Date();
+  let years = now.getFullYear() - y;
+  let months = now.getMonth() + 1 - m;
+  if (now.getDate() < d) {
+    months -= 1;
+  }
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+  return `${Math.max(0, years)}a ${Math.max(0, months)}m`;
+}
+
+export function getAthleteInitials(fullName: string): string {
+  const words = fullName.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '5P';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase();
+}
+
+export function formatCategoryOptionLabel(cat: CategorySummary): string {
+  return cat.birthYear != null ? `${cat.name} (Nasc. ${cat.birthYear})` : cat.name;
+}
+
+export function suggestCategoryIdForBirthDate(
+  birthDate: string,
+  categories: CategorySummary[],
+): string {
+  if (!birthDate || categories.length === 0) return '';
+  const birthYear = Number(birthDate.slice(0, 4));
+  if (!Number.isFinite(birthYear) || birthYear < 1950 || birthYear > 2035) return '';
+
+  const refYear = new Date().getUTCFullYear();
+  const ageTurnedThisYear = refYear - birthYear;
+
+  const targetName =
+    ageTurnedThisYear <= 6
+      ? 'Sub-6'
+      : ageTurnedThisYear <= 20
+        ? `Sub-${ageTurnedThisYear}`
+        : ageTurnedThisYear <= 23
+          ? 'Sub-23'
+          : 'Profissional';
+
+  const byBirthYear = categories.find((c) => c.birthYear === birthYear);
+  if (byBirthYear) return byBirthYear.id;
+
+  const normalized = targetName.toLowerCase();
+  const byName = categories.find((c) => c.name.trim().toLowerCase() === normalized);
+  if (byName) return byName.id;
+
+  if (ageTurnedThisYear >= 21) {
+    const pro = categories.find((c) => c.name.trim().toLowerCase().includes('profissional'));
+    if (pro) return pro.id;
+  }
+
+  const withYear = categories.filter((c) => c.birthYear !== null);
+  if (withYear.length > 0) {
+    const sorted = [...withYear].sort(
+      (a, b) =>
+        Math.abs((a.birthYear ?? birthYear) - birthYear) -
+        Math.abs((b.birthYear ?? birthYear) - birthYear),
+    );
+    return sorted[0].id;
+  }
+
+  return '';
 }
 
 export const ROLE_LABELS: Record<RbacRole, string> = {

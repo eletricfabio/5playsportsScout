@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   AlertTriangle,
   Bone,
+  Camera,
   CheckCircle2,
   Edit3,
   FileCheck2,
@@ -10,20 +11,24 @@ import {
   Ruler,
   Shield,
   Star,
+  Trash2,
   UserCheck,
 } from 'lucide-react';
 import { apiRequest, type ApiContextHeaders } from '../lib/apiClient';
 import {
   DOCUMENT_TYPE_LABELS,
   FOOT_LABELS,
+  formatCategoryOptionLabel,
   formatDatePtBr,
   formatDecimalPtBr,
   GROWTH_TYPE_LABELS,
   LGPD_STATUS_LABELS,
   PENDING_FIELD_LABELS,
   POSITION_LABELS,
+  suggestCategoryIdForBirthDate,
   VERIFICATION_STATUS_LABELS,
 } from '../lib/formatters';
+import { prepareCompressedImageUpload } from '../lib/imageUpload';
 import type {
   AthleteDocumentRecord,
   AthleteRecord,
@@ -41,6 +46,7 @@ import type {
 } from '../types/api';
 import { ImportBatchModal } from './ImportBatchModal';
 import { Modal } from './Modal';
+import { AthleteAvatar } from './ScoutVisualPrimitives';
 import { EmptyStateCard, ErrorAlertCard, LoadingCardGrid } from './StateFeedback';
 
 const TACTICAL_COORDS: Record<TacticalPosition, { x: number; y: number }> = {
@@ -101,6 +107,7 @@ export function RegistrationGrowthView({
   const [error, setError] = useState<unknown>(null);
   const [modalError, setModalError] = useState<unknown>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [photoUploading, setPhotoUploading] = useState(false);
 
   // Modals
   const [editAthleteOpen, setEditAthleteOpen] = useState(false);
@@ -294,6 +301,46 @@ export function RegistrationGrowthView({
       onAthleteUpdated();
     } catch (err) {
       setError(err);
+    }
+  }
+
+  async function handleUploadAthletePhoto(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || photoUploading) return;
+    setPhotoUploading(true);
+    setModalError(null);
+    try {
+      const prepared = await prepareCompressedImageUpload(file, { maxDimension: 320 });
+      const fd = new FormData();
+      fd.append('file', prepared.file);
+      await apiRequest(`/athletes/${athlete.id}/photo`, {
+        method: 'POST',
+        context,
+        formData: fd,
+      });
+      onAthleteUpdated();
+    } catch (err) {
+      setModalError(err);
+    } finally {
+      setPhotoUploading(false);
+    }
+  }
+
+  async function handleRemoveAthletePhoto() {
+    if (photoUploading) return;
+    setPhotoUploading(true);
+    setModalError(null);
+    try {
+      await apiRequest(`/athletes/${athlete.id}/photo`, {
+        method: 'DELETE',
+        context,
+      });
+      onAthleteUpdated();
+    } catch (err) {
+      setModalError(err);
+    } finally {
+      setPhotoUploading(false);
     }
   }
 
@@ -519,11 +566,14 @@ export function RegistrationGrowthView({
         <section className="rounded-md border border-border-subtle bg-card-surface p-5 lg:col-span-8">
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border-subtle pb-4">
             <div className="flex items-center gap-4">
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md bg-header-dark font-display text-lg font-bold text-gold-accent">
-                {athlete.jerseyNumber != null
-                  ? `#${athlete.jerseyNumber}`
-                  : athlete.fullName.slice(0, 2).toUpperCase()}
-              </div>
+              <AthleteAvatar
+                photoStorageKey={athlete.photoStorageKey}
+                fullName={athlete.fullName}
+                jerseyNumber={athlete.jerseyNumber}
+                size="md"
+                borderClassName="border-header-dark"
+                preferNumberFallback
+              />
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="font-display text-lg font-bold text-on-card-surface">
@@ -1269,6 +1319,53 @@ export function RegistrationGrowthView({
       >
         <form onSubmit={handleSaveAthlete} className="space-y-4">
           {Boolean(modalError) && <ErrorAlertCard error={modalError} />}
+
+          <div className="flex flex-wrap items-center gap-4 rounded-md border border-border-subtle bg-surface-subtle p-3">
+            <AthleteAvatar
+              photoStorageKey={athlete.photoStorageKey}
+              fullName={athlete.fullName}
+              jerseyNumber={athlete.jerseyNumber}
+              size="md"
+            />
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-bold text-on-card-surface">
+                Foto de Perfil do Atleta
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded border border-border-strong bg-card-surface px-3 py-1.5 text-xs font-bold text-on-card-surface hover:bg-surface-subtle ${
+                    photoUploading ? 'pointer-events-none opacity-60' : ''
+                  }`}
+                >
+                  <Camera className="h-3.5 w-3.5 text-header-dark" />
+                  {photoUploading
+                    ? 'Enviando...'
+                    : athlete.photoStorageKey
+                      ? 'Alterar Foto'
+                      : 'Enviar Foto'}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    disabled={photoUploading}
+                    onChange={handleUploadAthletePhoto}
+                    className="hidden"
+                  />
+                </label>
+                {athlete.photoStorageKey && (
+                  <button
+                    type="button"
+                    disabled={photoUploading}
+                    onClick={() => void handleRemoveAthletePhoto()}
+                    className="inline-flex items-center gap-1 rounded border border-border-strong bg-card-surface px-2.5 py-1.5 text-xs font-bold text-danger hover:bg-surface-subtle disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Remover
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label className="block text-xs font-bold text-text-secondary">Nome Completo</label>
@@ -1301,7 +1398,23 @@ export function RegistrationGrowthView({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-text-secondary">Categoria</label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-bold text-text-secondary">
+                  Categoria (Sub-6 ao Profissional)
+                </label>
+                {categories.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const suggested = suggestCategoryIdForBirthDate(athlete.birthDate, categories);
+                      if (suggested) setPrimaryCategoryId(suggested);
+                    }}
+                    className="text-[11px] font-bold text-on-gold-soft underline hover:opacity-80"
+                  >
+                    Sugerir pela idade
+                  </button>
+                )}
+              </div>
               <select
                 value={primaryCategoryId}
                 onChange={(e) => setPrimaryCategoryId(e.target.value)}
@@ -1310,7 +1423,7 @@ export function RegistrationGrowthView({
                 <option value="">Sem categoria</option>
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name}
+                    {formatCategoryOptionLabel(c)}
                   </option>
                 ))}
               </select>

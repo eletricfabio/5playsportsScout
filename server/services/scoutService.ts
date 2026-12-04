@@ -14,12 +14,14 @@ import {
   getAthleteScoutMetrics,
   listFinishingEventsByMatch,
   listMatchesScout,
+  updateMatchScout,
   type AthleteScoutMetricsSummary,
   type CreateMatchScoutInput,
   type FinishingEventRecord,
   type MatchScoutFilter,
   type MatchScoutRecord,
   type ScoutMetricsFilters,
+  type UpdateMatchScoutInput,
 } from '../repositories/scoutRepository.ts';
 import type {
   FinishingType,
@@ -28,7 +30,7 @@ import type {
   ShootingLeg,
   ShotOutcome,
 } from '../types/domain.ts';
-import { NotFoundError } from '../utils/errors.ts';
+import { NotFoundError, ValidationError } from '../utils/errors.ts';
 import type { PaginatedResult, PaginationParams } from '../utils/pagination.ts';
 
 export async function listAthleteMatches(
@@ -62,6 +64,114 @@ export async function registerMatchScout(
     triggeredByUserId: input.recordedByUserId ?? null,
   }).catch(() => undefined);
   return created;
+}
+
+export async function modifyMatchScout(
+  matchId: string,
+  clubId: string,
+  patch: UpdateMatchScoutInput,
+  existingMatch?: MatchScoutRecord,
+): Promise<MatchScoutRecord> {
+  const existing = existingMatch ?? (await findMatchScoutById(matchId, clubId));
+  if (!existing) {
+    throw new NotFoundError('Partida de scout não encontrada para atualização.', 'MATCH_NOT_FOUND');
+  }
+
+  const nextIsAggregated =
+    patch.isAggregated !== undefined ? patch.isAggregated : existing.isAggregated;
+  const nextAggCount =
+    patch.aggregatedMatchCount !== undefined
+      ? patch.aggregatedMatchCount
+      : existing.aggregatedMatchCount;
+  const nextIsWo = patch.isWo !== undefined ? patch.isWo : existing.isWo;
+  const nextMinutes =
+    patch.minutesPlayed !== undefined ? patch.minutesPlayed : existing.minutesPlayed;
+  const nextResult =
+    patch.matchResult !== undefined ? patch.matchResult : existing.matchResult;
+
+  if (
+    (!nextIsAggregated && nextAggCount !== 1) ||
+    (nextIsAggregated && nextAggCount < 2)
+  ) {
+    throw new ValidationError(
+      'Partidas agregadas exigem quantidade >= 2; partida unitária exige 1.',
+      { field: 'aggregatedMatchCount' },
+    );
+  }
+
+  if (!nextIsAggregated && nextMinutes > 600) {
+    throw new ValidationError(
+      'Partida unitária não pode exceder 600 minutos. Para temporada/bloco, marque Registro Agregado.',
+      { field: 'minutesPlayed' },
+    );
+  }
+  if (nextIsWo && (nextMinutes !== 0 || (nextResult !== 'WO' && nextResult !== null))) {
+    throw new ValidationError('Registros W.O. devem manter minutesPlayed = 0 e matchResult = WO.');
+  }
+
+  const pairChecks: Array<[number | null | undefined, number | null | undefined, string]> = [
+    [
+      patch.shotsOnTarget !== undefined ? patch.shotsOnTarget : existing.shotsOnTarget,
+      patch.shotsTotal !== undefined ? patch.shotsTotal : existing.shotsTotal,
+      'shotsOnTarget não pode superar shotsTotal.',
+    ],
+    [
+      patch.dribblesCompleted !== undefined ? patch.dribblesCompleted : existing.dribblesCompleted,
+      patch.dribblesAttempted !== undefined ? patch.dribblesAttempted : existing.dribblesAttempted,
+      'dribblesCompleted não pode superar dribblesAttempted.',
+    ],
+    [
+      patch.passesCompleted !== undefined ? patch.passesCompleted : existing.passesCompleted,
+      patch.passesAttempted !== undefined ? patch.passesAttempted : existing.passesAttempted,
+      'passesCompleted não pode superar passesAttempted.',
+    ],
+    [
+      patch.longPassesCompleted !== undefined
+        ? patch.longPassesCompleted
+        : existing.longPassesCompleted,
+      patch.longPassesAttempted !== undefined
+        ? patch.longPassesAttempted
+        : existing.longPassesAttempted,
+      'longPassesCompleted não pode superar longPassesAttempted.',
+    ],
+    [
+      patch.crossesCompleted !== undefined ? patch.crossesCompleted : existing.crossesCompleted,
+      patch.crossesAttempted !== undefined ? patch.crossesAttempted : existing.crossesAttempted,
+      'crossesCompleted não pode superar crossesAttempted.',
+    ],
+    [
+      patch.duelsWon !== undefined ? patch.duelsWon : existing.duelsWon,
+      patch.duelsAttempted !== undefined ? patch.duelsAttempted : existing.duelsAttempted,
+      'duelsWon não pode superar duelsAttempted.',
+    ],
+    [
+      patch.aerialDuelsWon !== undefined ? patch.aerialDuelsWon : existing.aerialDuelsWon,
+      patch.aerialDuelsAttempted !== undefined
+        ? patch.aerialDuelsAttempted
+        : existing.aerialDuelsAttempted,
+      'aerialDuelsWon não pode superar aerialDuelsAttempted.',
+    ],
+  ];
+
+  for (const [part, total, msg] of pairChecks) {
+    if (part != null && total != null && part > total) {
+      throw new ValidationError(msg);
+    }
+  }
+
+  const updated = await updateMatchScout(matchId, clubId, patch);
+  if (!updated) {
+    throw new NotFoundError('Partida de scout não encontrada para atualização.', 'MATCH_NOT_FOUND');
+  }
+
+  await bumpClubKpiEpoch(clubId);
+  await enqueueKpiRecalculationJob({
+    clubId,
+    athleteIds: [existing.athleteId],
+    reason: `match_updated:${matchId}`,
+  }).catch(() => undefined);
+
+  return updated;
 }
 
 export async function removeMatchScout(

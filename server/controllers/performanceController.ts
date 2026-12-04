@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { recordAuditTrail } from '../middlewares/auth.ts';
+import { findAthleteById } from '../repositories/athletesRepository.ts';
 import {
   getCachedGrowthGovernance,
   listAthleteGrowthRecords,
@@ -11,11 +12,13 @@ import {
   getAthleteMatchDetail,
   getCachedAthleteScoutMetrics,
   listAthleteMatches,
+  modifyMatchScout,
   registerMatchScout,
   removeFinishingEventFromMatch,
   removeMatchScout,
 } from '../services/scoutService.ts';
 import type { GrowthRecordType, MatchContext, MatchPhase } from '../types/domain.ts';
+import { ForbiddenError } from '../utils/errors.ts';
 import { parsePagination } from '../utils/pagination.ts';
 
 // --- Matches Scout & Finishing Events ---
@@ -130,6 +133,59 @@ export async function getMatchDetailHandler(
   try {
     const detail = await getAthleteMatchDetail(req.params.matchId, req.clubContext!.clubId);
     res.status(200).json({ data: detail });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateMatchHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const clubId = req.clubContext!.clubId;
+    const scopedCategories = req.clubContext!.scopedCategoryIds;
+    const detail = await getAthleteMatchDetail(req.params.matchId, clubId);
+
+    if (scopedCategories.length > 0) {
+      const athlete = await findAthleteById(detail.match.athleteId, clubId);
+      if (
+        athlete?.primaryCategoryId &&
+        !scopedCategories.includes(athlete.primaryCategoryId)
+      ) {
+        throw new ForbiddenError(
+          'Atleta pertence a categoria fora do escopo autorizado para o usuário.',
+          'CATEGORY_SCOPE_FORBIDDEN',
+        );
+      }
+      if (
+        typeof req.body?.categoryId === 'string' &&
+        !scopedCategories.includes(req.body.categoryId)
+      ) {
+        throw new ForbiddenError(
+          'Categoria informada fora do escopo autorizado para o usuário.',
+          'CATEGORY_SCOPE_FORBIDDEN',
+        );
+      }
+    }
+
+    const updated = await modifyMatchScout(
+      req.params.matchId,
+      clubId,
+      req.body,
+      detail.match,
+    );
+
+    await recordAuditTrail(req, {
+      action: 'UPDATE',
+      resourceTable: 'matches_scout',
+      resourceId: req.params.matchId,
+      athleteId: detail.match.athleteId,
+      changesJson: { updatedFields: Object.keys(req.body ?? {}) },
+    });
+
+    res.status(200).json({ data: updated });
   } catch (err) {
     next(err);
   }

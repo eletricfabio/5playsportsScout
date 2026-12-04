@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Building2,
+  Camera,
   ChevronRight,
   Eye,
   EyeOff,
@@ -8,6 +9,7 @@ import {
   LogOut,
   MailCheck,
   Plus,
+  Trash2,
 } from 'lucide-react';
 import { useAuthSession } from '../contexts/AuthSessionContext';
 import { ApiError, apiRequest } from '../lib/apiClient';
@@ -18,8 +20,10 @@ import {
   missingFirebaseVars,
   translateFirebaseAuthError,
 } from '../lib/firebase';
-import { ROLE_LABELS } from '../lib/formatters';
+import { formatCategoryOptionLabel, ROLE_LABELS } from '../lib/formatters';
+import { prepareCompressedImageUpload } from '../lib/imageUpload';
 import type { ClubSummary } from '../types/api';
+import { ClubLogoBadge } from './ScoutVisualPrimitives';
 import { ErrorAlertCard } from './StateFeedback';
 
 type AuthFormMode = 'login' | 'register' | 'reset';
@@ -66,6 +70,7 @@ export function AuthClubGate() {
   const [clubShortCode, setClubShortCode] = useState('');
   const [clubCity, setClubCity] = useState('');
   const [clubStateUf, setClubStateUf] = useState('');
+  const [clubLogoDataUrl, setClubLogoDataUrl] = useState<string | null>(null);
   const [creatingClub, setCreatingClub] = useState(false);
   const [createClubError, setCreateClubError] = useState<unknown>(null);
 
@@ -150,6 +155,19 @@ export function AuthClubGate() {
     }
   }
 
+  async function handleSelectClubLogo(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setCreateClubError(null);
+    try {
+      const prepared = await prepareCompressedImageUpload(file, { maxDimension: 320 });
+      setClubLogoDataUrl(prepared.dataUrl);
+    } catch (err) {
+      setCreateClubError(err);
+    }
+  }
+
   async function handleCreateClub(e: FormEvent) {
     e.preventDefault();
     if (creatingClub) return;
@@ -164,12 +182,14 @@ export function AuthClubGate() {
           country: 'Brasil',
           city: clubCity.trim() || null,
           stateUf: clubStateUf.trim().toUpperCase() || null,
+          logoStorageKey: clubLogoDataUrl || null,
         },
       });
       setClubName('');
       setClubShortCode('');
       setClubCity('');
       setClubStateUf('');
+      setClubLogoDataUrl(null);
       setShowCreateClub(false);
       await syncSession();
     } catch (err) {
@@ -702,6 +722,39 @@ export function AuthClubGate() {
                             className="mt-1 w-full rounded border border-border-strong bg-card-surface px-3 py-2 font-mono text-sm uppercase"
                           />
                         </div>
+                        <div className="sm:col-span-3">
+                          <label className="block text-xs font-bold text-text-secondary">
+                            Escudo / Logotipo do Clube (opcional)
+                          </label>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-3">
+                            <ClubLogoBadge
+                              logoStorageKey={clubLogoDataUrl}
+                              shortCode={clubShortCode || '5PLAY'}
+                              name={clubName || 'Novo Clube'}
+                              size="md"
+                            />
+                            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-border-strong bg-card-surface px-3 py-1.5 text-xs font-bold text-on-card-surface hover:bg-surface-subtle">
+                              <Camera className="h-3.5 w-3.5 text-header-dark" />
+                              Escolher Imagem
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                onChange={handleSelectClubLogo}
+                                className="hidden"
+                              />
+                            </label>
+                            {clubLogoDataUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setClubLogoDataUrl(null)}
+                                className="inline-flex items-center gap-1 rounded border border-border-strong px-2.5 py-1.5 text-xs font-bold text-danger hover:bg-surface-subtle"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Remover
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       </div>
 
                       <button
@@ -742,9 +795,12 @@ export function AuthClubGate() {
                             }`}
                           >
                             <div className="flex items-center gap-2.5">
-                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-header-dark font-display text-xs font-bold text-gold-accent">
-                                {club.shortCode}
-                              </div>
+                              <ClubLogoBadge
+                                logoStorageKey={club.logoStorageKey}
+                                shortCode={club.shortCode}
+                                name={club.name}
+                                size="md"
+                              />
                               <div>
                                 <p className="text-sm font-bold text-on-card-surface">
                                   {club.name}
@@ -780,7 +836,7 @@ export function AuthClubGate() {
                         <option value="">Todas as categorias autorizadas</option>
                         {categories.map((cat) => (
                           <option key={cat.id} value={cat.id}>
-                            {cat.name} · Temporada {cat.seasonLabel}
+                            {formatCategoryOptionLabel(cat)} · Temporada {cat.seasonLabel}
                           </option>
                         ))}
                       </select>

@@ -368,6 +368,37 @@ export interface MatchScoutRecord {
   defensiveActions: number | null;
   dribblesAttempted: number | null;
   dribblesCompleted: number | null;
+  penaltyGoals: number | null;
+  npxg: number | null;
+  headedShots: number | null;
+  passesCompleted: number | null;
+  passesAttempted: number | null;
+  longPassesCompleted: number | null;
+  longPassesAttempted: number | null;
+  lineBreakingPasses: number | null;
+  bigChancesCreated: number | null;
+  crossesCompleted: number | null;
+  crossesAttempted: number | null;
+  duelsWon: number | null;
+  duelsAttempted: number | null;
+  aerialDuelsAttempted: number | null;
+  touchesInOppBox: number | null;
+  dispossessed: number | null;
+  foulsWon: number | null;
+  penaltiesWon: number | null;
+  tackles: number | null;
+  interceptions: number | null;
+  shotsBlocked: number | null;
+  foulsCommitted: number | null;
+  ballRecoveries: number | null;
+  recoveriesFinalThird: number | null;
+  dribbledPast: number | null;
+  clearances: number | null;
+  cleanSheets: number | null;
+  goalsConceded: number | null;
+  xgConceded: number | null;
+  yellowCards: number | null;
+  redCards: number | null;
   notes: string | null;
   sourceImportBatchId: string | null;
   createdAt: string;
@@ -418,6 +449,7 @@ export interface AthleteScoutMetricsSummary {
   availableTeams: string[];
   availableCompetitions: string[];
   availableSeasons: number[];
+  seasonPerformance?: SeasonPerformanceBreakdown;
   byTeam: Array<{
     teamPlayedName: string;
     matchesPlayed: number;
@@ -457,6 +489,38 @@ export interface AthleteScoutMetricsSummary {
       xg: number | null;
     }>;
   };
+}
+
+export type SeasonMetricGroupKey =
+  | 'lances'
+  | 'passes'
+  | 'posse'
+  | 'defesa'
+  | 'disciplina';
+
+export interface SeasonPerformanceMetricItem {
+  key: string;
+  label: string;
+  format: 'int' | 'decimal2' | 'pct1';
+  higherIsBetter: boolean;
+  totalValue: number | null;
+  per90Value: number | null;
+  percentile: number | null;
+}
+
+export interface SeasonPerformanceGroup {
+  key: SeasonMetricGroupKey;
+  label: string;
+  metrics: SeasonPerformanceMetricItem[];
+}
+
+export interface SeasonPerformanceBreakdown {
+  seasonYear: number | null;
+  competitionName: string | null;
+  position: TacticalPosition | null;
+  minutesPlayed: number;
+  peerCount: number;
+  groups: SeasonPerformanceGroup[];
 }
 
 export interface GrowthAssessmentRecord {
@@ -605,4 +669,182 @@ export interface ImportBatchErrorRecord {
   rowNumber: number;
   errorMessage: string;
   rawPayload: Record<string, unknown> | null;
+}
+
+export type SquadAptitudeFilter = AptitudeStatus | 'pendente';
+
+export interface SquadOverviewAthleteItem {
+  id: string;
+  externalCode: string;
+  fullName: string;
+  shirtName: string | null;
+  jerseyNumber: number | null;
+  birthDate: string;
+  ageYears: number;
+  isMinor: boolean;
+  dominantFoot: DominantFoot;
+  primaryCategoryId: string | null;
+  primaryCategoryName: string | null;
+  primaryPosition: TacticalPosition;
+  secondaryPosition: TacticalPosition | null;
+  photoStorageKey: string | null;
+  isFollowed: boolean;
+  latestLgpdStatus: LgpdConsentStatus | null;
+  latestHeightCm: number | null;
+  heightGainCm: number | null;
+  latestWeightKg: number | null;
+  matchesPlayed: number;
+  goals: number;
+  assists: number;
+  goalContributions: number;
+  avgScoutRating: number | null;
+  aptitudeStatus: AptitudeStatus | null;
+  aptitudeEvaluatedAt: string | null;
+  pendingBiometricFields: number;
+}
+
+export interface SquadOverviewResponse {
+  summary: {
+    totalAthletes: number;
+    lgpdActiveCount: number;
+    aptosCount: number;
+    restricaoCount: number;
+    reabilitacaoCount: number;
+    aptitudePendingCount: number;
+    avgClubScoutRating: number | null;
+    topRatedAthlete: {
+      id: string;
+      fullName: string;
+      avgScoutRating: number;
+    } | null;
+    totalBiometricPendencies: number;
+    athletesWithPendenciesCount: number;
+    topPendingAthlete: {
+      id: string;
+      fullName: string;
+      pendingFields: number;
+    } | null;
+  };
+  availableSeasons: number[];
+  athletes: SquadOverviewAthleteItem[];
+}
+
+export type RadarAxisKey =
+  | 'goals'
+  | 'chancesCreated'
+  | 'aerialDuelsWon'
+  | 'defensiveActions'
+  | 'shotsTotal'
+  | 'touches';
+
+export interface RadarAxisMetric {
+  key: RadarAxisKey;
+  label: string;
+  shortLabel: string;
+  valuePct: number;
+  benchmarkPct: number;
+  rawTotal: number;
+  perMatchAvg: number;
+  scaleMaxPerMatch: number;
+}
+
+export interface AthleteRadarSummary {
+  seasonYear: number | null;
+  matchesPlayed: number;
+  idxPct: number | null;
+  benchmarkLabel: string;
+  peerCount: number;
+  axes: RadarAxisMetric[];
+}
+
+export interface AthleteProfileOverviewResponse {
+  athlete: AthleteRecord;
+  governanceCard: {
+    guardianRestricted: boolean;
+    primaryGuardian: {
+      fullName: string;
+      relationship: string;
+    } | null;
+    documents: {
+      total: number;
+      verified: number;
+      pendingOrReview: number;
+      summaryLabels: string[];
+    };
+    lgpd: {
+      status: LgpdConsentStatus | null;
+      validUntil: string | null;
+      consentVersion: string | null;
+    };
+  };
+  readiness: ReadinessProjection;
+  growth: {
+    governance: GrowthGovernanceSummary;
+    latestHeightCm: number | null;
+    latestHeightDate: string | null;
+    latestWeightKg: number | null;
+    latestTannerStage: number | null;
+    latestEscanometria: {
+      midCm: number;
+      mieCm: number;
+      diffCm: number | null;
+      assessedAt: string | null;
+    } | null;
+    latestBoneAge: {
+      method: string | null;
+      minYears: number | null;
+      maxYears: number | null;
+      avgYears: number | null;
+      assessedAt: string | null;
+      chronologicalYears: number | null;
+    } | null;
+    heightSeries: Array<{
+      id: string;
+      assessedAt: string | null;
+      isDatePending: boolean;
+      ageChronologicalYears: number | null;
+      heightCm: number;
+      weightKg: number | null;
+      tannerStage: number | null;
+    }>;
+  };
+  radar: AthleteRadarSummary;
+}
+
+export interface ComparedAthleteSummary {
+  athlete: AthleteRecord;
+  readiness: ReadinessProjection;
+  growth: {
+    latestHeightCm: number | null;
+    heightGainCm: number | null;
+    latestWeightKg: number | null;
+    tannerStage: number | null;
+  };
+  scout: {
+    matchesPlayed: number;
+    goals: number;
+    assists: number;
+    goalContributions: number;
+    totalXg: number;
+    pointsEfficiencyPct: number | null;
+    avgScoutRating: number | null;
+    shotsTotal: number;
+    shotsOnTarget: number;
+    shotAccuracyPct: number | null;
+  };
+  bioimpedance: {
+    assessedAt: string;
+    bodyFatPct: number;
+    skeletalMuscleMassKg: number;
+  } | null;
+  radar: AthleteRadarSummary;
+}
+
+export interface AthleteComparisonResponse {
+  seasonYear: number | null;
+  availableSeasons: number[];
+  clinicalAccessRestricted: boolean;
+  benchmarkLabel: string;
+  athleteA: ComparedAthleteSummary;
+  athleteB: ComparedAthleteSummary;
 }

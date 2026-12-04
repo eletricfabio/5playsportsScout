@@ -1,17 +1,23 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Activity,
   Award,
   BarChart3,
   Building2,
+  Camera,
+  GitCompareArrows,
   LogOut,
   Plus,
   Ruler,
   Search,
   ShieldAlert,
+  Trash2,
+  User,
   UserPlus,
   Users,
 } from 'lucide-react';
+import { AthleteComparisonView } from './components/AthleteComparisonView';
+import { AthleteProfileView } from './components/AthleteProfileView';
 import { AuthClubGate } from './components/AuthClubGate';
 import { CareerTrophiesView } from './components/CareerTrophiesView';
 import { ClinicalBioAnamnesisView } from './components/ClinicalBioAnamnesisView';
@@ -19,22 +25,42 @@ import { ClubAccessModal } from './components/ClubAccessModal';
 import { HubScoutView } from './components/HubScoutView';
 import { Modal } from './components/Modal';
 import { RegistrationGrowthView } from './components/RegistrationGrowthView';
+import { AthleteAvatar, ClubLogoBadge } from './components/ScoutVisualPrimitives';
+import { SquadOverviewView } from './components/SquadOverviewView';
 import { EmptyStateCard, ErrorAlertCard, LoadingCardGrid } from './components/StateFeedback';
 import { AuthSessionProvider, useAuthSession } from './contexts/AuthSessionContext';
 import { apiRequest } from './lib/apiClient';
-import { formatDatePtBr, formatDecimalPtBr, POSITION_LABELS } from './lib/formatters';
+import {
+  formatCategoryOptionLabel,
+  formatDatePtBr,
+  formatDecimalPtBr,
+  POSITION_LABELS,
+  suggestCategoryIdForBirthDate,
+} from './lib/formatters';
+import { prepareCompressedImageUpload } from './lib/imageUpload';
 import type {
   AthleteRecord,
+  ClubSummary,
   DominantFoot,
   PaginatedResponse,
   TacticalPosition,
 } from './types/api';
 
-type ModuleTab = 'hub_scout' | 'cadastro_crescimento' | 'bio_anamnese' | 'carreira_trofeus';
+type ModuleTab =
+  | 'elenco'
+  | 'perfil_atleta'
+  | 'comparacao'
+  | 'hub_scout'
+  | 'cadastro_crescimento'
+  | 'bio_anamnese'
+  | 'carreira_trofeus';
 
 const ALL_POSITIONS = Object.keys(POSITION_LABELS) as TacticalPosition[];
 
 const NAV_TABS: Array<{ id: ModuleTab; label: string; icon: typeof BarChart3 }> = [
+  { id: 'elenco', label: 'Elenco', icon: Users },
+  { id: 'perfil_atleta', label: 'Perfil do Atleta', icon: User },
+  { id: 'comparacao', label: 'Comparar', icon: GitCompareArrows },
   { id: 'hub_scout', label: 'Hub / Scout', icon: BarChart3 },
   { id: 'cadastro_crescimento', label: 'Cadastro & Crescimento', icon: Ruler },
   { id: 'bio_anamnese', label: 'Bioimpedância & Anamnese', icon: Activity },
@@ -63,6 +89,7 @@ function AppWorkspace() {
     activeRoles,
     canCreateAthlete,
     canManageAccess,
+    updateClubInState,
     syncSession,
     exitWorkspace,
     logout,
@@ -75,7 +102,12 @@ function AppWorkspace() {
   const [athleteSearch, setAthleteSearch] = useState('');
   const [selectedAthleteId, setSelectedAthleteId] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<ModuleTab>('hub_scout');
+  const [activeTab, setActiveTab] = useState<ModuleTab>('elenco');
+  const [squadRefreshSignal, setSquadRefreshSignal] = useState(0);
+  const [compareIds, setCompareIds] = useState<{ a: string | null; b: string | null }>({
+    a: null,
+    b: null,
+  });
 
   // Create Athlete modal
   const [newAthleteOpen, setNewAthleteOpen] = useState(false);
@@ -87,19 +119,26 @@ function AppWorkspace() {
   const [aJerseyNumber, setAJerseyNumber] = useState('');
   const [aBirthDate, setABirthDate] = useState('');
   const [aCategoryId, setACategoryId] = useState('');
+  const [aCategoryManual, setACategoryManual] = useState(false);
   const [aFoot, setAFoot] = useState<DominantFoot>('direito');
   const [aPrimaryPos, setAPrimaryPos] = useState<TacticalPosition>('CA');
   const [aSecondaryPos, setASecondaryPos] = useState('');
   const [aBondType, setABondType] = useState('Formação Base');
+  const [aPhotoDataUrl, setAPhotoDataUrl] = useState<string | null>(null);
 
-  // Club Access Modal (Invitations + Memberships + RBAC Analysis)
+  // Club Access & Club Logo Modals
   const [accessModalOpen, setAccessModalOpen] = useState(false);
+  const [clubLogoModalOpen, setClubLogoModalOpen] = useState(false);
+  const [clubLogoSaving, setClubLogoSaving] = useState(false);
+  const [clubLogoError, setClubLogoError] = useState<unknown>(null);
 
   useEffect(() => {
     if (!workspaceEntered || !selectedClubId) {
       setAthletes([]);
       setSelectedAthleteId(null);
+      setCompareIds({ a: null, b: null });
       setAccessModalOpen(false);
+      setClubLogoModalOpen(false);
     }
   }, [workspaceEntered, selectedClubId]);
 
@@ -133,6 +172,67 @@ function AppWorkspace() {
     void loadAthletes();
   }, [loadAthletes]);
 
+  function openNewAthleteModal() {
+    setACategoryId(selectedCategoryId ?? '');
+    setACategoryManual(Boolean(selectedCategoryId));
+    setAPhotoDataUrl(null);
+    setCreateAthleteError(null);
+    setNewAthleteOpen(true);
+  }
+
+  async function handleSelectNewAthletePhoto(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setCreateAthleteError(null);
+    try {
+      const prepared = await prepareCompressedImageUpload(file, { maxDimension: 320 });
+      setAPhotoDataUrl(prepared.dataUrl);
+    } catch (err) {
+      setCreateAthleteError(err);
+    }
+  }
+
+  async function handleUploadClubLogo(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !selectedClubId) return;
+    setClubLogoSaving(true);
+    setClubLogoError(null);
+    try {
+      const prepared = await prepareCompressedImageUpload(file, { maxDimension: 320 });
+      const fd = new FormData();
+      fd.append('file', prepared.file);
+      const res = await apiRequest<{ data: ClubSummary }>(`/clubs/${selectedClubId}/logo`, {
+        method: 'POST',
+        context: apiContext,
+        formData: fd,
+      });
+      updateClubInState(res.data);
+    } catch (err) {
+      setClubLogoError(err);
+    } finally {
+      setClubLogoSaving(false);
+    }
+  }
+
+  async function handleRemoveClubLogo() {
+    if (!selectedClubId) return;
+    setClubLogoSaving(true);
+    setClubLogoError(null);
+    try {
+      const res = await apiRequest<{ data: ClubSummary }>(`/clubs/${selectedClubId}/logo`, {
+        method: 'DELETE',
+        context: apiContext,
+      });
+      updateClubInState(res.data);
+    } catch (err) {
+      setClubLogoError(err);
+    } finally {
+      setClubLogoSaving(false);
+    }
+  }
+
   async function handleCreateAthlete(e: FormEvent) {
     e.preventDefault();
     setCreatingAthlete(true);
@@ -152,6 +252,7 @@ function AppWorkspace() {
           primaryPosition: aPrimaryPos,
           secondaryPosition: (aSecondaryPos as TacticalPosition) || null,
           bondType: aBondType.trim() || null,
+          photoStorageKey: aPhotoDataUrl || null,
         },
       });
       setNewAthleteOpen(false);
@@ -160,7 +261,10 @@ function AppWorkspace() {
       setAShirtName('');
       setAJerseyNumber('');
       setABirthDate('');
+      setACategoryManual(false);
+      setAPhotoDataUrl(null);
       await loadAthletes();
+      setSquadRefreshSignal((n) => n + 1);
       setSelectedAthleteId(res.data.id);
     } catch (err) {
       setCreateAthleteError(err);
@@ -184,6 +288,7 @@ function AppWorkspace() {
   }
 
   const activeAthlete = athletes.find((a) => a.id === selectedAthleteId) ?? null;
+  const isSingleAthleteTab = activeTab !== 'elenco' && activeTab !== 'comparacao';
 
   return (
     <div className="min-h-screen bg-canvas-bg text-on-canvas-bg">
@@ -192,18 +297,43 @@ function AppWorkspace() {
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           {/* Zona 1: Identidade + Clube */}
           <div className="flex items-center gap-3 shrink-0">
-            <img
-              src="/assets/aistudio/logo_insta_perfil_br_308c75.png_acbb1053.png"
-              alt="5Play Sports"
-              className="h-8 w-8 rounded object-cover"
-            />
+            {activeClub?.logoStorageKey ? (
+              <ClubLogoBadge
+                logoStorageKey={activeClub.logoStorageKey}
+                shortCode={activeClub.shortCode}
+                name={activeClub.name}
+                size="sm"
+              />
+            ) : (
+              <img
+                src="/assets/aistudio/logo_insta_perfil_br_308c75.png_acbb1053.png"
+                alt="5Play Sports"
+                className="h-8 w-8 rounded object-cover"
+              />
+            )}
             <div>
               <h1 className="font-display text-sm font-bold leading-tight whitespace-nowrap">
                 5Play Sports Scout
               </h1>
-              <p className="text-[11px] text-gray-300 whitespace-nowrap">
-                {activeClub ? `${activeClub.shortCode} · ${activeClub.name}` : 'Clube'}
-              </p>
+              <div className="flex items-center gap-1.5">
+                <p className="text-[11px] text-gray-300 whitespace-nowrap">
+                  {activeClub ? `${activeClub.shortCode} · ${activeClub.name}` : 'Clube'}
+                </p>
+                {canManageAccess && activeClub && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClubLogoError(null);
+                      setClubLogoModalOpen(true);
+                    }}
+                    title="Personalizar logotipo/escudo do clube"
+                    className="inline-flex items-center gap-1 rounded border border-white/20 px-1.5 py-0.5 text-[10px] font-bold text-gold-accent hover:bg-white/10"
+                  >
+                    <Camera className="h-2.5 w-2.5" />
+                    Logo
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -266,12 +396,13 @@ function AppWorkspace() {
         </div>
       </header>
 
-      {/* Barra de Seleção de Atleta & Contexto */}
-      <div className="border-b border-border-subtle bg-card-surface">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted" />
+      {/* Barra de Seleção de Atleta & Contexto (módulos individuais) */}
+      {isSingleAthleteTab && (
+        <div className="border-b border-border-subtle bg-card-surface">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted" />
               <input
                 type="search"
                 value={athleteSearch}
@@ -323,23 +454,20 @@ function AppWorkspace() {
           </div>
 
           <div className="flex items-center gap-2">
-            {canCreateAthlete && (
-              <button
-                type="button"
-                onClick={() => {
-                  setACategoryId(selectedCategoryId ?? '');
-                  setCreateAthleteError(null);
-                  setNewAthleteOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded bg-header-dark px-3 py-1.5 text-xs font-bold text-white hover:bg-gray-800"
-              >
-                <Plus className="h-3.5 w-3.5 text-gold-accent" />
-                Novo Atleta
-              </button>
-            )}
+              {canCreateAthlete && (
+                <button
+                  type="button"
+                  onClick={openNewAthleteModal}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded bg-header-dark px-3 py-1.5 text-xs font-bold text-white hover:bg-gray-800"
+                >
+                  <Plus className="h-3.5 w-3.5 text-gold-accent" />
+                  Novo Atleta
+                </button>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Área Principal dos Módulos em Cards */}
       <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6">
@@ -349,7 +477,32 @@ function AppWorkspace() {
           </div>
         )}
 
-        {athletesLoading && !activeAthlete ? (
+        {activeTab === 'elenco' ? (
+          <SquadOverviewView
+            context={apiContext}
+            categories={categories}
+            activeAthleteId={selectedAthleteId}
+            canCreateAthlete={canCreateAthlete}
+            onSelectAthleteAndNavigate={(athleteId, tab) => {
+              setSelectedAthleteId(athleteId);
+              setActiveTab(tab);
+            }}
+            onCompareAthletes={(athleteAId, athleteBId) => {
+              setCompareIds({ a: athleteAId, b: athleteBId ?? null });
+              setActiveTab('comparacao');
+            }}
+            onOpenNewAthlete={openNewAthleteModal}
+            refreshSignal={squadRefreshSignal}
+          />
+        ) : activeTab === 'comparacao' ? (
+          <AthleteComparisonView
+            athletes={athletes}
+            initialAthleteAId={compareIds.a ?? selectedAthleteId}
+            initialAthleteBId={compareIds.b}
+            context={apiContext}
+            onBackToSquad={() => setActiveTab('elenco')}
+          />
+        ) : athletesLoading && !activeAthlete ? (
           <LoadingCardGrid cards={6} />
         ) : !activeAthlete ? (
           <EmptyStateCard
@@ -360,7 +513,7 @@ function AppWorkspace() {
               canCreateAthlete && (
                 <button
                   type="button"
-                  onClick={() => setNewAthleteOpen(true)}
+                  onClick={openNewAthleteModal}
                   className="inline-flex items-center gap-1.5 rounded bg-header-dark px-4 py-2 text-xs font-bold text-white"
                 >
                   <Plus className="h-4 w-4 text-gold-accent" />
@@ -393,6 +546,24 @@ function AppWorkspace() {
                 </div>
               )}
 
+            {activeTab === 'perfil_atleta' && (
+              <AthleteProfileView
+                athlete={activeAthlete}
+                clubName={activeClub?.name || 'Clube'}
+                context={apiContext}
+                activeRoles={activeRoles}
+                onAthleteUpdated={() => {
+                  void loadAthletes();
+                  setSquadRefreshSignal((n) => n + 1);
+                }}
+                onNavigateTab={(tab) => setActiveTab(tab)}
+                onCompareWithAthlete={(athleteId) => {
+                  setCompareIds({ a: athleteId, b: null });
+                  setActiveTab('comparacao');
+                }}
+              />
+            )}
+
             {activeTab === 'hub_scout' && (
               <HubScoutView
                 athlete={activeAthlete}
@@ -408,7 +579,10 @@ function AppWorkspace() {
                 categories={categories}
                 context={apiContext}
                 activeRoles={activeRoles}
-                onAthleteUpdated={() => void loadAthletes()}
+                onAthleteUpdated={() => {
+                  void loadAthletes();
+                  setSquadRefreshSignal((n) => n + 1);
+                }}
               />
             )}
 
@@ -444,6 +618,44 @@ function AppWorkspace() {
         <form onSubmit={handleCreateAthlete} className="space-y-4">
           {Boolean(createAthleteError) && <ErrorAlertCard error={createAthleteError} />}
 
+          {/* Foto do Atleta */}
+          <div className="flex flex-wrap items-center gap-4 rounded-md border border-border-subtle bg-surface-subtle p-3">
+            <AthleteAvatar
+              photoStorageKey={aPhotoDataUrl}
+              fullName={aFullName || 'Novo Atleta'}
+              jerseyNumber={aJerseyNumber ? Number(aJerseyNumber) : null}
+              size="md"
+            />
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-bold text-on-card-surface">
+                Foto de Perfil do Atleta (opcional)
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-border-strong bg-card-surface px-3 py-1.5 text-xs font-bold text-on-card-surface hover:bg-surface-subtle">
+                  <Camera className="h-3.5 w-3.5 text-header-dark" />
+                  Enviar Foto
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={handleSelectNewAthletePhoto}
+                    className="hidden"
+                  />
+                </label>
+                {aPhotoDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setAPhotoDataUrl(null)}
+                    className="inline-flex items-center gap-1 rounded border border-border-strong bg-card-surface px-2.5 py-1.5 text-xs font-bold text-danger hover:bg-surface-subtle"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Remover
+                  </button>
+                )}
+              </div>
+              <span className="text-[11px] text-text-muted">PNG, JPEG ou WebP otimizado automaticamente.</span>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-bold text-text-secondary">
@@ -466,7 +678,14 @@ function AppWorkspace() {
                 type="date"
                 required
                 value={aBirthDate}
-                onChange={(e) => setABirthDate(e.target.value)}
+                onChange={(e) => {
+                  const nextDate = e.target.value;
+                  setABirthDate(nextDate);
+                  if (!aCategoryManual) {
+                    const suggested = suggestCategoryIdForBirthDate(nextDate, categories);
+                    if (suggested) setACategoryId(suggested);
+                  }
+                }}
                 className="mt-1 w-full rounded border border-border-strong px-3 py-2 text-sm"
               />
             </div>
@@ -503,16 +722,21 @@ function AppWorkspace() {
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-text-secondary">Categoria</label>
+              <label className="block text-xs font-bold text-text-secondary">
+                Categoria (Sub-6 ao Profissional)
+              </label>
               <select
                 value={aCategoryId}
-                onChange={(e) => setACategoryId(e.target.value)}
+                onChange={(e) => {
+                  setACategoryId(e.target.value);
+                  setACategoryManual(true);
+                }}
                 className="mt-1 w-full rounded border border-border-strong px-3 py-2 text-sm"
               >
-                <option value="">Sem categoria</option>
+                <option value="">Automática pela idade</option>
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name}
+                    {formatCategoryOptionLabel(c)}
                   </option>
                 ))}
               </select>
@@ -590,6 +814,66 @@ function AppWorkspace() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Modal: Logotipo / Escudo do Clube */}
+      <Modal
+        open={clubLogoModalOpen}
+        onClose={() => setClubLogoModalOpen(false)}
+        title="Logotipo / Escudo do Clube"
+        subtitle={activeClub ? `${activeClub.shortCode} · ${activeClub.name}` : undefined}
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4">
+          {Boolean(clubLogoError) && <ErrorAlertCard error={clubLogoError} />}
+
+          <div className="flex items-center gap-4 rounded-md border border-border-subtle bg-surface-subtle p-4">
+            <ClubLogoBadge
+              logoStorageKey={activeClub?.logoStorageKey}
+              shortCode={activeClub?.shortCode || '5PLAY'}
+              name={activeClub?.name || 'Clube'}
+              size="md"
+            />
+            <div className="text-xs text-text-secondary">
+              <p className="font-bold text-on-card-surface">
+                {activeClub?.name}
+              </p>
+              <p className="mt-0.5 text-text-muted">
+                Exibido no cabeçalho superior e na seleção de clubes. Formatos PNG, JPEG ou WebP.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded bg-header-dark px-4 py-2 text-xs font-bold text-white hover:bg-gray-800 ${
+                clubLogoSaving ? 'pointer-events-none opacity-60' : ''
+              }`}
+            >
+              <Camera className="h-3.5 w-3.5 text-gold-accent" />
+              {clubLogoSaving ? 'Enviando...' : 'Enviar Novo Logotipo'}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                disabled={clubLogoSaving}
+                onChange={handleUploadClubLogo}
+                className="hidden"
+              />
+            </label>
+
+            {activeClub?.logoStorageKey && (
+              <button
+                type="button"
+                disabled={clubLogoSaving}
+                onClick={() => void handleRemoveClubLogo()}
+                className="inline-flex items-center gap-1.5 rounded border border-border-strong px-3 py-2 text-xs font-bold text-danger hover:bg-surface-subtle disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Remover Logotipo
+              </button>
+            )}
+          </div>
+        </div>
       </Modal>
 
       <ClubAccessModal

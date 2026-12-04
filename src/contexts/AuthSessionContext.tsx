@@ -52,6 +52,7 @@ interface AuthSessionContextValue {
   setSelectedCategoryId: (categoryId: string | null) => void;
   enterWorkspace: () => void;
   exitWorkspace: () => void;
+  updateClubInState: (updatedClub: ClubSummary) => void;
   syncSession: () => Promise<void>;
   loginWithEmail: (email: string, password: string) => Promise<void>;
   registerWithEmail: (email: string, password: string, fullName?: string) => Promise<void>;
@@ -185,6 +186,10 @@ export function AuthSessionProvider({ children }: { children: ReactNode }) {
     setSelectedCategoryId(null);
   }, []);
 
+  const updateClubInState = useCallback((updatedClub: ClubSummary) => {
+    setClubs((prev) => prev.map((c) => (c.id === updatedClub.id ? updatedClub : c)));
+  }, []);
+
   const loginWithEmail = useCallback(
     async (email: string, password: string) => {
       holdAutoSyncRef.current = true;
@@ -306,6 +311,7 @@ export function AuthSessionProvider({ children }: { children: ReactNode }) {
       setSelectedCategoryId,
       enterWorkspace: () => setWorkspaceEntered(true),
       exitWorkspace: () => setWorkspaceEntered(false),
+      updateClubInState,
       syncSession,
       loginWithEmail,
       registerWithEmail,
@@ -333,6 +339,7 @@ export function AuthSessionProvider({ children }: { children: ReactNode }) {
       canCreateAthlete,
       canManageAccess,
       setSelectedClubId,
+      updateClubInState,
       syncSession,
       loginWithEmail,
       registerWithEmail,

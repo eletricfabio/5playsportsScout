@@ -23,10 +23,17 @@ import {
   listTrophies,
   updateCareerSpell,
 } from '../repositories/careerRepository.ts';
-import { findUserByEmail } from '../repositories/usersRepository.ts';
+import {
+  findUserByEmail,
+  resolveCategoryIdForBirthDate,
+} from '../repositories/usersRepository.ts';
 import type { CareerTier, TacticalPosition } from '../types/domain.ts';
 import { encryptCpf } from '../utils/crypto.ts';
-import { NotFoundError } from '../utils/errors.ts';
+import { NotFoundError, ValidationError } from '../utils/errors.ts';
+import {
+  bufferToValidatedImageDataUri,
+  validateImageStorageValue,
+} from '../utils/imageValidation.ts';
 import { parsePagination } from '../utils/pagination.ts';
 
 export async function listAthletesHandler(
@@ -98,9 +105,21 @@ export async function createAthleteHandler(
   next: NextFunction,
 ): Promise<void> {
   try {
+    const clubId = req.clubContext!.clubId;
+    const validatedPhoto =
+      req.body.photoStorageKey !== undefined
+        ? validateImageStorageValue(req.body.photoStorageKey)
+        : undefined;
+
+    const resolvedCategoryId =
+      req.body.primaryCategoryId ||
+      (await resolveCategoryIdForBirthDate(clubId, req.body.birthDate));
+
     const created = await createAthlete({
       ...req.body,
-      clubId: req.clubContext!.clubId,
+      primaryCategoryId: resolvedCategoryId,
+      photoStorageKey: validatedPhoto ?? null,
+      clubId,
       createdByUserId: req.authUser!.id,
     });
 
@@ -109,7 +128,11 @@ export async function createAthleteHandler(
       resourceTable: 'athletes',
       resourceId: created.id,
       athleteId: created.id,
-      changesJson: { externalCode: created.externalCode, primaryPosition: created.primaryPosition },
+      changesJson: {
+        externalCode: created.externalCode,
+        primaryPosition: created.primaryPosition,
+        primaryCategoryId: created.primaryCategoryId,
+      },
     });
 
     res.status(201).json({ data: created });
@@ -124,7 +147,12 @@ export async function updateAthleteHandler(
   next: NextFunction,
 ): Promise<void> {
   try {
-    const updated = await updateAthlete(req.params.athleteId, req.clubContext!.clubId, req.body);
+    const patch = { ...req.body };
+    if (patch.photoStorageKey !== undefined) {
+      patch.photoStorageKey = validateImageStorageValue(patch.photoStorageKey);
+    }
+
+    const updated = await updateAthlete(req.params.athleteId, req.clubContext!.clubId, patch);
     if (!updated) {
       throw new NotFoundError('Atleta não encontrado.', 'ATHLETE_NOT_FOUND');
     }
@@ -135,6 +163,64 @@ export async function updateAthleteHandler(
       resourceId: updated.id,
       athleteId: updated.id,
       changesJson: { updatedFields: Object.keys(req.body) },
+    });
+
+    res.status(200).json({ data: updated });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function uploadAthletePhotoHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.file) {
+      throw new ValidationError('Selecione uma foto PNG, JPEG ou WebP para o atleta.', 'FILE_REQUIRED');
+    }
+    const dataUri = bufferToValidatedImageDataUri(req.file.buffer);
+    const updated = await updateAthlete(req.params.athleteId, req.clubContext!.clubId, {
+      photoStorageKey: dataUri,
+    });
+    if (!updated) {
+      throw new NotFoundError('Atleta não encontrado.', 'ATHLETE_NOT_FOUND');
+    }
+
+    await recordAuditTrail(req, {
+      action: 'UPDATE',
+      resourceTable: 'athletes',
+      resourceId: updated.id,
+      athleteId: updated.id,
+      changesJson: { updatedPhoto: true, sizeBytes: req.file.size },
+    });
+
+    res.status(200).json({ data: updated });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteAthletePhotoHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const updated = await updateAthlete(req.params.athleteId, req.clubContext!.clubId, {
+      photoStorageKey: null,
+    });
+    if (!updated) {
+      throw new NotFoundError('Atleta não encontrado.', 'ATHLETE_NOT_FOUND');
+    }
+
+    await recordAuditTrail(req, {
+      action: 'UPDATE',
+      resourceTable: 'athletes',
+      resourceId: updated.id,
+      athleteId: updated.id,
+      changesJson: { removedPhoto: true },
     });
 
     res.status(200).json({ data: updated });

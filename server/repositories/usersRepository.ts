@@ -636,7 +636,72 @@ export async function syncFirebaseSessionUser(
   });
 }
 
-export async function listClubCategories(clubId: string): Promise<CategorySummary[]> {
+export const DEFAULT_CATEGORY_SPECS: ReadonlyArray<{
+  name: string;
+  ageOffset: number | null;
+}> = [
+  { name: 'Sub-6', ageOffset: 6 },
+  { name: 'Sub-7', ageOffset: 7 },
+  { name: 'Sub-8', ageOffset: 8 },
+  { name: 'Sub-9', ageOffset: 9 },
+  { name: 'Sub-10', ageOffset: 10 },
+  { name: 'Sub-11', ageOffset: 11 },
+  { name: 'Sub-12', ageOffset: 12 },
+  { name: 'Sub-13', ageOffset: 13 },
+  { name: 'Sub-14', ageOffset: 14 },
+  { name: 'Sub-15', ageOffset: 15 },
+  { name: 'Sub-16', ageOffset: 16 },
+  { name: 'Sub-17', ageOffset: 17 },
+  { name: 'Sub-18', ageOffset: 18 },
+  { name: 'Sub-19', ageOffset: 19 },
+  { name: 'Sub-20', ageOffset: 20 },
+  { name: 'Sub-23', ageOffset: 23 },
+  { name: 'Profissional', ageOffset: null },
+];
+
+export async function ensureDefaultClubCategories(
+  clubId: string,
+  client?: PoolClient,
+): Promise<void> {
+  const countRes = await dbQuery<{ total: number }>(
+    `SELECT COUNT(*)::int AS total FROM public.categories WHERE club_id = $1`,
+    [clubId],
+    client,
+  );
+  if ((countRes.rows[0]?.total ?? 0) > 0) {
+    return;
+  }
+
+  const currentYear = new Date().getUTCFullYear();
+  const seasonLabel = String(currentYear);
+  const names: string[] = [];
+  const birthYears: Array<number | null> = [];
+  const seasons: string[] = [];
+
+  for (const spec of DEFAULT_CATEGORY_SPECS) {
+    names.push(spec.name);
+    birthYears.push(spec.ageOffset !== null ? currentYear - spec.ageOffset : null);
+    seasons.push(seasonLabel);
+  }
+
+  await dbQuery(
+    `
+    INSERT INTO public.categories (club_id, name, birth_year, season_label, is_active)
+    SELECT $1, t.name, t.birth_year, t.season_label, TRUE
+    FROM UNNEST($2::varchar[], $3::smallint[], $4::varchar[]) AS t(name, birth_year, season_label)
+    ON CONFLICT (club_id, name, season_label) DO NOTHING
+    `,
+    [clubId, names, birthYears, seasons],
+    client,
+  );
+}
+
+export async function listClubCategories(
+  clubId: string,
+  client?: PoolClient,
+): Promise<CategorySummary[]> {
+  await ensureDefaultClubCategories(clubId, client);
+
   const res = await dbQuery<{
     id: string;
     club_id: string;
@@ -652,6 +717,7 @@ export async function listClubCategories(clubId: string): Promise<CategorySummar
     ORDER BY birth_year DESC NULLS LAST, name ASC
     `,
     [clubId],
+    client,
   );
   return res.rows.map((r) => ({
     id: r.id,
@@ -661,6 +727,57 @@ export async function listClubCategories(clubId: string): Promise<CategorySummar
     seasonLabel: r.season_label,
     isActive: r.is_active,
   }));
+}
+
+export async function resolveCategoryIdForBirthDate(
+  clubId: string,
+  birthDate: string,
+  client?: PoolClient,
+): Promise<string | null> {
+  const birthYear = Number(birthDate.slice(0, 4));
+  if (!Number.isFinite(birthYear) || birthYear < 1950 || birthYear > 2035) {
+    return null;
+  }
+
+  const categories = await listClubCategories(clubId, client);
+  if (categories.length === 0) return null;
+
+  const refYear = new Date().getUTCFullYear();
+  const ageTurnedThisYear = refYear - birthYear;
+
+  let targetName: string;
+  if (ageTurnedThisYear <= 6) {
+    targetName = 'Sub-6';
+  } else if (ageTurnedThisYear <= 20) {
+    targetName = `Sub-${ageTurnedThisYear}`;
+  } else if (ageTurnedThisYear <= 23) {
+    targetName = 'Sub-23';
+  } else {
+    targetName = 'Profissional';
+  }
+
+  const byExactBirthYear = categories.find((c) => c.birthYear === birthYear);
+  if (byExactBirthYear) return byExactBirthYear.id;
+
+  const normalizedTarget = targetName.toLowerCase();
+  const byExactName = categories.find((c) => c.name.trim().toLowerCase() === normalizedTarget);
+  if (byExactName) return byExactName.id;
+
+  if (ageTurnedThisYear >= 21) {
+    const pro = categories.find((c) => c.name.trim().toLowerCase().includes('profissional'));
+    if (pro) return pro.id;
+  }
+
+  // Fallback to closest category with a birthYear
+  const withBirthYear = categories.filter((c) => c.birthYear !== null);
+  if (withBirthYear.length > 0) {
+    withBirthYear.sort(
+      (a, b) => Math.abs((a.birthYear ?? birthYear) - birthYear) - Math.abs((b.birthYear ?? birthYear) - birthYear),
+    );
+    return withBirthYear[0].id;
+  }
+
+  return null;
 }
 
 export interface ClubMembershipRecord {
@@ -803,6 +920,7 @@ export async function createClubWithDirector(input: {
   country: string;
   city: string | null;
   stateUf: string | null;
+  logoStorageKey?: string | null;
   directorUserId: string;
 }): Promise<ClubSummary> {
   try {
@@ -818,11 +936,18 @@ export async function createClubWithDirector(input: {
         is_active: boolean;
       }>(
         `
-        INSERT INTO public.clubs (name, short_code, country, city, state_uf)
-        VALUES ($1, UPPER($2), $3, $4, $5)
+        INSERT INTO public.clubs (name, short_code, country, city, state_uf, logo_storage_key)
+        VALUES ($1, UPPER($2), $3, $4, $5, $6)
         RETURNING id, name, short_code, country, city, state_uf, logo_storage_key, is_active
         `,
-        [input.name, input.shortCode, input.country, input.city, input.stateUf],
+        [
+          input.name,
+          input.shortCode,
+          input.country,
+          input.city,
+          input.stateUf,
+          input.logoStorageKey ?? null,
+        ],
       );
       const club = clubRes.rows[0];
 
@@ -835,6 +960,8 @@ export async function createClubWithDirector(input: {
         `,
         [input.directorUserId, club.id],
       );
+
+      await ensureDefaultClubCategories(club.id, client);
 
       return {
         id: club.id,
@@ -856,6 +983,42 @@ export async function createClubWithDirector(input: {
     }
     throw err;
   }
+}
+
+export async function updateClubLogo(
+  clubId: string,
+  logoStorageKey: string | null,
+): Promise<ClubSummary | null> {
+  const res = await dbQuery<{
+    id: string;
+    name: string;
+    short_code: string;
+    country: string;
+    city: string | null;
+    state_uf: string | null;
+    logo_storage_key: string | null;
+    is_active: boolean;
+  }>(
+    `
+    UPDATE public.clubs
+    SET logo_storage_key = $2
+    WHERE id = $1
+    RETURNING id, name, short_code, country, city, state_uf, logo_storage_key, is_active
+    `,
+    [clubId, logoStorageKey],
+  );
+  const r = res.rows[0];
+  if (!r) return null;
+  return {
+    id: r.id,
+    name: r.name,
+    shortCode: r.short_code,
+    country: r.country,
+    city: r.city,
+    stateUf: r.state_uf,
+    logoStorageKey: r.logo_storage_key,
+    isActive: r.is_active,
+  };
 }
 
 export interface ClubInvitationRecord {

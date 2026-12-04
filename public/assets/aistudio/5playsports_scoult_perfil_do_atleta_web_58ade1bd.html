@@ -1,0 +1,653 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>5playsports Scoult — Perfil do Atleta</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'header-dark': '#111827',
+        'on-header-dark': '#FFFFFF',
+        'gold-accent': '#F2C811',
+        'on-gold-accent': '#111827',
+        'gold-soft': '#FFF0C7',
+        'on-gold-soft': '#3B2F00',
+        'canvas-bg': '#F3F4F6',
+        'on-canvas-bg': '#111827',
+        'card-surface': '#FFFFFF',
+        'on-card-surface': '#111827',
+        'surface-subtle': '#F0F1F3',
+        'on-surface-subtle': '#191C1E',
+        'border-subtle': '#E1E2E4',
+        'border-strong': '#C5C6C8',
+        'text-secondary': '#444749',
+        'text-muted': '#5C5F60',
+        'pitch-turf': '#15803D',
+        'on-pitch-turf': '#FFFFFF',
+        'pitch-light': '#228844',
+        'success': '#006D30',
+        'on-success': '#FFFFFF',
+        'warning': '#D97706',
+        'on-warning': '#2A2A2A',
+        'warning-bg': '#FFEDE3',
+        'on-warning-bg': '#4D2600',
+        'danger': '#BF0715',
+        'on-danger': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '20px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Archivo"', 'sans-serif'],
+        'headline': ['"Archivo"', 'sans-serif'],
+        'title': ['"Archivo"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Lato"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&amp;family=Lato:wght@400;700&amp;family=Source+Code+Pro:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-canvas-bg text-on-canvas-bg font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Executive Dark Header (#111827) with Gold Accent (#F2C811) -->
+    <header class="bg-header-dark text-on-header-dark border-b-4 border-gold-accent sticky top-0 z-30">
+      <div class="max-w-7xl mx-auto px-gutter-xl py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-md">
+          <img src="data:image/png;base64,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" alt="5playsports" class="w-10 h-10 rounded object-cover border border-border-strong shrink-0">
+          <div class="flex flex-col">
+            <div class="flex items-center gap-gutter-sm">
+              <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-header-dark">5playsports Scoult</span>
+              <span class="px-gutter-sm py-gutter-xs rounded-full bg-gold-accent text-on-gold-accent font-label text-label-sm">
+                <span data-design-text-token="label-sm">POWER BI SCOUT</span>
+              </span>
+            </div>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-border-strong">Inteligência Esportiva · Base &amp; Maturação</span>
+          </div>
+        </div>
+
+        <nav aria-label="Navegação principal" class="hidden md:flex items-center gap-gutter-xl">
+          <a href="#identidade" class="py-gutter-xs font-label text-label-lg text-gold-accent border-b-2 border-gold-accent">
+            <span data-design-text-token="label-lg">Perfil &amp; Vínculos</span>
+          </a>
+          <a href="#maturacao" class="py-gutter-xs font-label text-label-lg text-border-strong hover:text-on-header-dark transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-lg">Crescimento &amp; Maturação</span>
+          </a>
+          <a href="#radar" class="py-gutter-xs font-label text-label-lg text-border-strong hover:text-on-header-dark transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-lg">Radar Técnico</span>
+          </a>
+        </nav>
+
+        <div class="flex items-center gap-gutter-sm">
+          <span class="hidden sm:inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-surface-subtle text-on-surface-subtle font-mono text-mono-sm tabular-nums">
+            <span class="material-symbols-outlined text-title-sm" aria-hidden="true">verified_user</span>
+            <span data-design-text-token="mono-sm">ID #5PS-1109</span>
+          </span>
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Alertas de pendência" class="inline-flex items-center justify-center w-9 h-9 rounded bg-gold-accent text-on-gold-accent hover:opacity-90 transition-opacity duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">notifications_active</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Analytical Grid -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl flex flex-col gap-gutter-lg">
+
+      <!-- Top Row: Card de Identidade & Vínculos + Mini-Campo Tático -->
+      <section id="identidade" aria-label="Identidade e Vínculos">
+        <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-card-surface text-on-card-surface border border-border-subtle rounded-md p-gutter-xl shadow-sm flex flex-col gap-gutter-lg">
+          <!-- Card Header -->
+          <header class="flex flex-wrap items-center justify-between gap-gutter-md border-b border-border-subtle pb-gutter-md">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="w-1.5 h-6 rounded-full bg-gold-accent" aria-hidden="true"></span>
+              <div>
+                <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-card-surface">Identidade &amp; Vínculos</h1>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-text-muted">Perfil federativo, dados biométricos básicos e mapa tático</p>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-gutter-sm">
+              <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-success text-on-success font-label text-label-sm">
+                <span class="material-symbols-outlined text-body-sm" aria-hidden="true">check_circle</span>
+                <span data-design-text-token="label-sm">LGPD Ativo</span>
+              </span>
+              <button id="btn-seguir" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" onclick="toggleSeguir()" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded bg-header-dark text-on-header-dark font-label text-label-lg hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent transition-opacity duration-state-change ease-state-change">
+                <span id="icon-seguir" class="material-symbols-outlined text-title-sm" aria-hidden="true">person_add</span>
+                <span id="txt-seguir" data-design-text-token="label-lg">Seguir atleta</span>
+              </button>
+              <button data-component-id="button-gold" data-component-type="button" data-component-variant="primary" type="button" onclick="toggleModalCadastro(true)" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded bg-gold-accent text-on-gold-accent font-label text-label-lg hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-header-dark transition-opacity duration-state-change ease-state-change">
+                <span class="material-symbols-outlined text-title-sm" aria-hidden="true">badge</span>
+                <span data-design-text-token="label-lg">Cadastro completo</span>
+              </button>
+            </div>
+          </header>
+
+          <!-- Identity Grid: Profile + Bio Metrics + Tactical Mini-Pitch -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-stretch">
+
+            <!-- Left: Avatar & Core Bio (8 cols) -->
+            <div class="lg:col-span-8 flex flex-col justify-between gap-gutter-lg">
+              <div class="flex flex-col sm:flex-row items-start sm:items-center gap-gutter-lg">
+                <div class="relative shrink-0">
+                  <img src="https://lh3.googleusercontent.com/aida/ALJJyrDcqPxDuzVDvB-3GyHZEOtqJemJPF1w-eeOX_D3YVzDErzRSRwu1WaaNyJL6zsyK7iOGGJbH8OcXThWtaJs9XW9wGShv_NPkeAv65h4mUKVIm-TOSLMt_dWHUvwJ-tC0o47r-xAXYdI0GCLLyW3ot_YjDZ_Q4sqTg1IzwzxpWEarpRKvCRJGFtZqiK4J6CETmlMMmOhXLPEzPsTimoGUmcx9olD15IibJLjeAMukqnRGu1jVu0PYp0koElKLg" alt="Foto de Tiago Uzêda" class="w-24 h-24 rounded-lg object-cover border-2 border-gold-accent">
+                  <span class="absolute -bottom-2 -right-2 px-gutter-sm py-gutter-xs rounded-full bg-header-dark text-gold-accent font-mono text-mono-sm border border-gold-accent tabular-nums">
+                    <span data-design-text-token="mono-sm">#09</span>
+                  </span>
+                </div>
+
+                <div class="flex flex-col gap-gutter-xs">
+                  <div class="flex flex-wrap items-center gap-gutter-sm">
+                    <h2 data-design-text-token="display-lg" class="font-display text-display-lg text-on-card-surface">Tiago Uzêda</h2>
+                    <span data-component-id="badge-gold" data-component-type="badge" data-component-variant="status" role="status" class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-gold-soft text-on-gold-soft font-label text-label-sm">
+                      <span data-design-text-token="label-sm">CA · Centroavante</span>
+                    </span>
+                  </div>
+                  <p data-design-text-token="body-md" class="font-body text-body-md text-text-secondary">
+                    Academia 5Play Base · Categoria <strong class="text-on-card-surface">Sub-11 (2015)</strong> · Camisa 9 (&#34;T. Uzêda&#34;)
+                  </p>
+                  <div class="flex flex-wrap items-center gap-gutter-md pt-gutter-xs">
+                    <span class="inline-flex items-center gap-gutter-xs font-body text-body-sm text-text-muted">
+                      <span class="material-symbols-outlined text-title-sm" aria-hidden="true">cake</span>
+                      <span data-design-text-token="body-sm" class="tabular-nums">24/11/2015 (10a 4m)</span>
+                    </span>
+                    <span class="inline-flex items-center gap-gutter-xs font-body text-body-sm text-text-muted">
+                      <span class="material-symbols-outlined text-title-sm" aria-hidden="true">public</span>
+                      <span data-design-text-token="body-sm">Brasil</span>
+                    </span>
+                    <span class="inline-flex items-center gap-gutter-xs font-body text-body-sm text-text-muted">
+                      <span class="material-symbols-outlined text-title-sm" aria-hidden="true">directions_run</span>
+                      <span data-design-text-token="body-sm">Pé dominante: Direito</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Quick KPI Strip (Power BI style) -->
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-gutter-md">
+                <div class="bg-surface-subtle rounded p-gutter-md border border-border-subtle flex flex-col gap-gutter-xs">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-text-muted uppercase">Fim do Vínculo</span>
+                  <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface-subtle tabular-nums">31/12/2027</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-text-muted">Formação Base</span>
+                </div>
+                <div class="bg-surface-subtle rounded p-gutter-md border border-border-subtle flex flex-col gap-gutter-xs">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-text-muted uppercase">Responsável Legal</span>
+                  <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface-subtle">Carlos Uzêda</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-text-muted">Pai · Autorizado</span>
+                </div>
+                <div class="bg-surface-subtle rounded p-gutter-md border border-border-subtle flex flex-col gap-gutter-xs">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-text-muted uppercase">Documentação</span>
+                  <span data-design-text-token="title-sm" class="font-title text-title-sm text-success">Completa</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-text-muted">RG, CPF &amp; Atestado</span>
+                </div>
+                <div class="bg-surface-subtle rounded p-gutter-md border border-border-subtle flex flex-col gap-gutter-xs">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-text-muted uppercase">Termo LGPD</span>
+                  <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface-subtle">Assinado</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-text-muted tabular-nums">Válido 2026</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: Mini-Campo Tático (4 cols) -->
+            <div class="lg:col-span-4 bg-surface-subtle border border-border-subtle rounded-md p-gutter-md flex flex-col justify-between gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface-subtle">Mapa Tático</span>
+                <div class="flex items-center gap-gutter-sm">
+                  <span class="inline-flex items-center gap-gutter-xs font-body text-body-sm text-text-secondary">
+                    <span class="w-2.5 h-2.5 rounded-full bg-gold-accent border border-header-dark" aria-hidden="true"></span>
+                    <span data-design-text-token="body-sm">CA</span>
+                  </span>
+                  <span class="inline-flex items-center gap-gutter-xs font-body text-body-sm text-text-secondary">
+                    <span class="w-2.5 h-2.5 rounded-full bg-card-surface border border-header-dark" aria-hidden="true"></span>
+                    <span data-design-text-token="body-sm">PD</span>
+                  </span>
+                </div>
+              </div>
+
+              <!-- SVG Mini Pitch -->
+              <div class="w-full flex items-center justify-center">
+                <svg viewBox="0 0 260 170" class="w-full h-auto rounded border border-border-strong" role="img" aria-label="Mini-campo tático indicando posição principal Centroavante (CA) e secundária Ponta Direita (PD)">
+                  <!-- Pitch Turf -->
+                  <rect x="0" y="0" width="260" height="170" rx="6" fill="#15803D"></rect>
+                  <!-- Pitch Stripes -->
+                  <rect x="26" y="0" width="26" height="170" fill="#228844" opacity="0.45"></rect>
+                  <rect x="78" y="0" width="26" height="170" fill="#228844" opacity="0.45"></rect>
+                  <rect x="130" y="0" width="26" height="170" fill="#228844" opacity="0.45"></rect>
+                  <rect x="182" y="0" width="26" height="170" fill="#228844" opacity="0.45"></rect>
+                  <rect x="234" y="0" width="26" height="170" fill="#228844" opacity="0.45"></rect>
+                  <!-- Field Lines -->
+                  <rect x="10" y="10" width="240" height="150" fill="none" stroke="#FFFFFF" stroke-width="1.5" opacity="0.85"></rect>
+                  <line x1="130" y1="10" x2="130" y2="160" stroke="#FFFFFF" stroke-width="1.5" opacity="0.85"></line>
+                  <circle cx="130" cy="85" r="22" fill="none" stroke="#FFFFFF" stroke-width="1.5" opacity="0.85"></circle>
+                  <circle cx="130" cy="85" r="2" fill="#FFFFFF" opacity="0.85"></circle>
+                  <!-- Left Penalty Area -->
+                  <rect x="10" y="42" width="34" height="86" fill="none" stroke="#FFFFFF" stroke-width="1.5" opacity="0.85"></rect>
+                  <rect x="10" y="62" width="12" height="46" fill="none" stroke="#FFFFFF" stroke-width="1.5" opacity="0.85"></rect>
+                  <!-- Right Penalty Area (Attacking Direction ->) -->
+                  <rect x="216" y="42" width="34" height="86" fill="none" stroke="#FFFFFF" stroke-width="1.5" opacity="0.85"></rect>
+                  <rect x="238" y="62" width="12" height="46" fill="none" stroke="#FFFFFF" stroke-width="1.5" opacity="0.85"></rect>
+                  <!-- Secondary Position: PD (Ponta Direita) -->
+                  <circle cx="188" cy="128" r="13" fill="#FFFFFF" stroke="#111827" stroke-width="2"></circle>
+                  <text x="188" y="132" text-anchor="middle" fill="#111827" font-family="Archivo, sans-serif" font-size="10" font-weight="700">PD</text>
+                  <!-- Primary Position: CA (Centroavante) -->
+                  <circle cx="206" cy="85" r="16" fill="#F2C811" stroke="#111827" stroke-width="2.5"></circle>
+                  <text x="206" y="89" text-anchor="middle" fill="#111827" font-family="Archivo, sans-serif" font-size="11" font-weight="700">CA</text>
+                </svg>
+              </div>
+
+              <div class="flex items-center justify-between text-body-sm text-text-muted pt-gutter-xs">
+                <span data-design-text-token="body-sm">Principal: <strong class="text-on-card-surface">Centroavante (CA)</strong></span>
+                <span data-design-text-token="body-sm">Secundária: <strong class="text-on-card-surface">PD</strong></span>
+              </div>
+            </div>
+
+          </div>
+        </article>
+      </section>
+
+      <!-- Bottom Row: Crescimento & Maturação (7 cols) + Radar (5 cols) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
+
+        <!-- Card de Crescimento, Maturação e Evolução (7 cols) -->
+        <section id="maturacao" aria-label="Crescimento, Maturação e Evolução" class="lg:col-span-7 flex">
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="w-full bg-card-surface text-on-card-surface border border-border-subtle rounded-md p-gutter-xl shadow-sm flex flex-col justify-between gap-gutter-lg">
+            <header class="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-border-subtle pb-gutter-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="w-1.5 h-6 rounded-full bg-gold-accent" aria-hidden="true"></span>
+                <div>
+                  <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-card-surface">Crescimento, Maturação e Evolução</h2>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-text-muted">Antropometria longitudinal, escanometria MMII e idade óssea</p>
+                </div>
+              </div>
+              <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-warning-bg text-on-warning-bg font-label text-label-sm tabular-nums">
+                <span class="material-symbols-outlined text-body-sm" aria-hidden="true">pending_actions</span>
+                <span data-design-text-token="label-sm">4 campos pendentes</span>
+              </span>
+            </header>
+
+            <!-- 3 Core Height KPIs + Escanometria & Idade Óssea -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
+              <div class="bg-surface-subtle rounded p-gutter-md border border-border-subtle flex flex-col gap-gutter-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-text-muted uppercase">Altura Inicial</span>
+                <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-card-surface tabular-nums">140,0 cm</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-text-muted tabular-nums">04/09/2024 · ~8a 9m</span>
+              </div>
+
+              <div class="bg-surface-subtle rounded p-gutter-md border border-border-subtle flex flex-col gap-gutter-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-text-muted uppercase">Altura Atual</span>
+                <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-card-surface tabular-nums">152,0 cm</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-warning-bg">Data pendente</span>
+              </div>
+
+              <div class="bg-gold-soft rounded p-gutter-md border border-gold-accent flex flex-col gap-gutter-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-gold-soft uppercase">Ganho Acumulado</span>
+                <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-gold-soft tabular-nums">+12,0 cm</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-gold-soft">Evolução positiva</span>
+              </div>
+            </div>
+
+            <!-- Escanometria MMII & Idade Óssea -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+              <div class="rounded p-gutter-md border border-border-subtle flex flex-col gap-gutter-xs">
+                <div class="flex items-center justify-between">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-text-muted uppercase">Escanometria MMII</span>
+                  <span class="px-gutter-sm py-gutter-xs rounded-full bg-surface-subtle text-success font-mono text-mono-sm tabular-nums">
+                    <span data-design-text-token="mono-sm">Δ 0,2 cm</span>
+                  </span>
+                </div>
+                <div class="flex items-baseline gap-gutter-md pt-gutter-xs">
+                  <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-card-surface tabular-nums">MID 74,8 cm</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-text-muted">vs</span>
+                  <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-card-surface tabular-nums">MIE 74,6 cm</span>
+                </div>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-text-muted">Simetria de membros inferiores preservada</span>
+              </div>
+
+              <div class="rounded p-gutter-md border border-border-subtle flex flex-col gap-gutter-xs">
+                <div class="flex items-center justify-between gap-gutter-xs">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-text-muted uppercase">Idade Óssea (G&amp;P)</span>
+                  <span class="px-gutter-sm py-gutter-xs rounded-full bg-gold-soft text-on-gold-soft font-mono text-mono-sm tabular-nums">
+                    <span data-design-text-token="mono-sm">11/04/2026</span>
+                  </span>
+                </div>
+                <div class="flex items-baseline gap-gutter-sm pt-gutter-xs">
+                  <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-card-surface tabular-nums">11–12 anos</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-text-muted tabular-nums">vs ~10,4 anos cronológicos</span>
+                </div>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-text-muted">Maturação biológica adiantada (+1,1 ano)</span>
+              </div>
+            </div>
+
+            <!-- Evolution Line Chart with Milestones / PHV Peak -->
+            <div class="bg-surface-subtle rounded p-gutter-md border border-border-subtle flex flex-col gap-gutter-sm">
+              <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface-subtle">Curva de Crescimento &amp; Marcos de Estirão (PHV)</span>
+                <div class="flex items-center gap-gutter-md">
+                  <span class="inline-flex items-center gap-gutter-xs font-body text-body-sm text-text-muted">
+                    <span class="w-2.5 h-2.5 rounded-full bg-header-dark" aria-hidden="true"></span>
+                    <span data-design-text-token="body-sm">Medido</span>
+                  </span>
+                  <span class="inline-flex items-center gap-gutter-xs font-body text-body-sm text-text-muted">
+                    <span class="w-2.5 h-2.5 rounded-full bg-gold-accent" aria-hidden="true"></span>
+                    <span data-design-text-token="body-sm">Projeção Pico</span>
+                  </span>
+                </div>
+              </div>
+
+              <svg viewBox="0 0 560 155" class="w-full h-auto" role="img" aria-label="Gráfico de evolução da estatura de 140,0 cm até 152,0 cm e projeção de pico">
+                <!-- Grid Lines -->
+                <line x1="48" y1="20" x2="536" y2="20" stroke="#E1E2E4" stroke-dasharray="3 3"></line>
+                <line x1="48" y1="55" x2="536" y2="55" stroke="#E1E2E4" stroke-dasharray="3 3"></line>
+                <line x1="48" y1="90" x2="536" y2="90" stroke="#E1E2E4" stroke-dasharray="3 3"></line>
+                <line x1="48" y1="125" x2="536" y2="125" stroke="#C5C6C8"></line>
+
+                <!-- Y Axis Labels -->
+                <text x="40" y="24" text-anchor="end" fill="#5C5F60" font-family="Source Code Pro, monospace" font-size="10">165</text>
+                <text x="40" y="59" text-anchor="end" fill="#5C5F60" font-family="Source Code Pro, monospace" font-size="10">155</text>
+                <text x="40" y="94" text-anchor="end" fill="#5C5F60" font-family="Source Code Pro, monospace" font-size="10">145</text>
+                <text x="40" y="129" text-anchor="end" fill="#5C5F60" font-family="Source Code Pro, monospace" font-size="10">135</text>
+
+                <!-- PHV Peak Highlight Zone -->
+                <rect x="405" y="14" width="90" height="111" rx="4" fill="#FFF0C7" opacity="0.6"></rect>
+                <text x="450" y="28" text-anchor="middle" fill="#3B2F00" font-family="Lato, sans-serif" font-size="9" font-weight="700">ZONA PICO (PHV)</text>
+
+                <!-- Measured Area & Line (140 -> 144.5 -> 148.2 -> 152.0) -->
+                <polygon points="75,107 165,92 255,78 345,65 345,125 75,125" fill="#111827" opacity="0.06"></polygon>
+                <polyline points="75,107 165,92 255,78 345,65" fill="none" stroke="#111827" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></polyline>
+
+                <!-- Projected PHV Line -->
+                <polyline points="345,65 450,36 520,24" fill="none" stroke="#F2C811" stroke-width="2.5" stroke-dasharray="5 4" stroke-linecap="round"></polyline>
+
+                <!-- Data Points -->
+                <circle cx="75" cy="107" r="4.5" fill="#111827" stroke="#FFFFFF" stroke-width="1.5"></circle>
+                <text x="75" y="98" text-anchor="middle" fill="#111827" font-family="Archivo, sans-serif" font-size="10" font-weight="700">140,0</text>
+
+                <circle cx="165" cy="92" r="3.5" fill="#111827"></circle>
+                <circle cx="255" cy="78" r="3.5" fill="#111827"></circle>
+
+                <circle cx="345" cy="65" r="5" fill="#F2C811" stroke="#111827" stroke-width="2"></circle>
+                <text x="345" y="54" text-anchor="middle" fill="#111827" font-family="Archivo, sans-serif" font-size="10" font-weight="700">152,0 cm</text>
+
+                <circle cx="450" cy="36" r="4.5" fill="#F2C811" stroke="#111827" stroke-width="1.5"></circle>
+                <text x="450" y="50" text-anchor="middle" fill="#3B2F00" font-family="Lato, sans-serif" font-size="9" font-weight="700">~160 cm</text>
+
+                <!-- X Axis Labels -->
+                <text x="75" y="142" text-anchor="middle" fill="#5C5F60" font-family="Lato, sans-serif" font-size="10">04/09/2024</text>
+                <text x="210" y="142" text-anchor="middle" fill="#5C5F60" font-family="Lato, sans-serif" font-size="10">2025</text>
+                <text x="345" y="142" text-anchor="middle" fill="#111827" font-family="Lato, sans-serif" font-size="10" font-weight="700">Atual (pend.)</text>
+                <text x="450" y="142" text-anchor="middle" fill="#5C5F60" font-family="Lato, sans-serif" font-size="10">Estirão</text>
+              </svg>
+            </div>
+
+            <!-- Warning Alert for Pending Fields -->
+            <div role="alert" data-component-id="alert-warning" data-component-type="alert" data-component-variant="warning" class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-gutter-md p-gutter-md rounded bg-warning-bg text-on-warning-bg border border-warning">
+              <div class="flex items-start gap-gutter-sm">
+                <span class="material-symbols-outlined text-headline-md shrink-0" aria-hidden="true">warning</span>
+                <div class="flex flex-col gap-gutter-xs">
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg">Campos pendentes na avaliação atual</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm">
+                    Pendente: <strong>Data da medição atual</strong>, <strong>Peso</strong>, <strong>Estágio puberal</strong> e <strong>Profissional responsável</strong>.
+                  </span>
+                </div>
+              </div>
+              <button type="button" onclick="toggleModalCadastro(true)" class="px-gutter-sm py-gutter-xs rounded bg-warning text-on-warning font-label text-label-sm shrink-0 hover:opacity-90 transition-opacity duration-state-change ease-state-change">
+                <span data-design-text-token="label-sm">Completar dados</span>
+              </button>
+            </div>
+
+          </article>
+        </section>
+
+        <!-- Card de Características do Jogador (Radar) (5 cols) -->
+        <section id="radar" aria-label="Características do Jogador" class="lg:col-span-5 flex">
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="w-full bg-card-surface text-on-card-surface border border-border-subtle rounded-md p-gutter-xl shadow-sm flex flex-col justify-between gap-gutter-lg">
+            <header class="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-border-subtle pb-gutter-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="w-1.5 h-6 rounded-full bg-gold-accent" aria-hidden="true"></span>
+                <div>
+                  <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-card-surface">Características do Jogador</h2>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-text-muted">Radar percentual · Dados mockados ilustrativos</p>
+                </div>
+              </div>
+              <span class="px-gutter-sm py-gutter-xs rounded-full bg-surface-subtle text-on-surface-subtle font-mono text-mono-sm tabular-nums">
+                <span data-design-text-token="mono-sm">IDX 77,2%</span>
+              </span>
+            </header>
+
+            <!-- SVG Hexagonal Radar Chart -->
+            <div class="flex flex-col items-center justify-center py-gutter-xs">
+              <svg viewBox="0 0 320 260" class="w-full max-w-xs h-auto" role="img" aria-label="Gráfico radar comparando percentuais em Toques, Chances criadas, Disputas aéreas vencidas, Ações defensivas, Gols e Tentativas de chute">
+                <!-- Concentric Hexagons (100%, 75%, 50%, 25%) -->
+                <polygon points="160,36 241,83 241,177 160,224 79,177 79,83" fill="#F3F4F6" stroke="#C5C6C8" stroke-width="1"></polygon>
+                <polygon points="160,59.5 220.8,94.8 220.8,165.3 160,200.5 99.3,165.3 99.3,94.8" fill="none" stroke="#E1E2E4" stroke-width="1"></polygon>
+                <polygon points="160,83 200.5,106.5 200.5,153.5 160,177 119.5,153.5 119.5,106.5" fill="none" stroke="#E1E2E4" stroke-width="1"></polygon>
+                <polygon points="160,106.5 180.3,118.3 180.3,141.8 160,153.5 139.8,141.8 139.8,118.3" fill="none" stroke="#E1E2E4" stroke-width="1"></polygon>
+
+                <!-- Axis Lines -->
+                <line x1="160" y1="130" x2="160" y2="36" stroke="#C5C6C8" stroke-width="1"></line>
+                <line x1="160" y1="130" x2="241" y2="83" stroke="#C5C6C8" stroke-width="1"></line>
+                <line x1="160" y1="130" x2="241" y2="177" stroke="#C5C6C8" stroke-width="1"></line>
+                <line x1="160" y1="130" x2="160" y2="224" stroke="#C5C6C8" stroke-width="1"></line>
+                <line x1="160" y1="130" x2="79" y2="177" stroke="#C5C6C8" stroke-width="1"></line>
+                <line x1="160" y1="130" x2="79" y2="83" stroke="#C5C6C8" stroke-width="1"></line>
+
+                <!-- Category Average Benchmark (dashed slate) -->
+                <polygon points="160,72 212,100 209,158 160,188 108,160 105,98" fill="none" stroke="#5C5F60" stroke-width="1.5" stroke-dasharray="4 3"></polygon>
+
+                <!-- Player Data Polygon (Gols 91%, Tentativas 88%, Toques 84%, Chances 78%, Disputas 68%, Defensivas 54%) -->
+                <polygon points="160,44.5 223.2,93.3 215.1,162.0 160,180.8 88.7,171.4 92.0,90.5" fill="#F2C811" fill-opacity="0.35" stroke="#111827" stroke-width="2.5"></polygon>
+
+                <!-- Vertices -->
+                <circle cx="160" cy="44.5" r="4" fill="#F2C811" stroke="#111827" stroke-width="1.5"></circle>
+                <circle cx="223.2" cy="93.3" r="4" fill="#F2C811" stroke="#111827" stroke-width="1.5"></circle>
+                <circle cx="215.1" cy="162.0" r="4" fill="#F2C811" stroke="#111827" stroke-width="1.5"></circle>
+                <circle cx="160" cy="180.8" r="4" fill="#F2C811" stroke="#111827" stroke-width="1.5"></circle>
+                <circle cx="88.7" cy="171.4" r="4" fill="#F2C811" stroke="#111827" stroke-width="1.5"></circle>
+                <circle cx="92.0" cy="90.5" r="4" fill="#F2C811" stroke="#111827" stroke-width="1.5"></circle>
+
+                <!-- Axis Labels -->
+                <text x="160" y="22" text-anchor="middle" fill="#111827" font-family="Archivo, sans-serif" font-size="11" font-weight="700">Gols (91%)</text>
+                <text x="252" y="79" text-anchor="start" fill="#111827" font-family="Lato, sans-serif" font-size="10" font-weight="700">Chances (78%)</text>
+                <text x="252" y="185" text-anchor="start" fill="#111827" font-family="Lato, sans-serif" font-size="10" font-weight="700">Aéreas (68%)</text>
+                <text x="160" y="244" text-anchor="middle" fill="#111827" font-family="Lato, sans-serif" font-size="10" font-weight="700">Defensivas (54%)</text>
+                <text x="68" y="185" text-anchor="end" fill="#111827" font-family="Lato, sans-serif" font-size="10" font-weight="700">Chutes (88%)</text>
+                <text x="68" y="79" text-anchor="end" fill="#111827" font-family="Lato, sans-serif" font-size="10" font-weight="700">Toques (84%)</text>
+              </svg>
+            </div>
+
+            <!-- Attribute Breakdown Bars -->
+            <div class="flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-text-secondary w-40 shrink-0">Gols</span>
+                <div class="flex-1 h-2 rounded-full bg-surface-subtle overflow-hidden">
+                  <div class="h-full bg-gold-accent rounded-full" style="width: 91%"></div>
+                </div>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-card-surface tabular-nums w-10 text-right">91%</span>
+              </div>
+
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-text-secondary w-40 shrink-0">Tentativas de chute</span>
+                <div class="flex-1 h-2 rounded-full bg-surface-subtle overflow-hidden">
+                  <div class="h-full bg-gold-accent rounded-full" style="width: 88%"></div>
+                </div>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-card-surface tabular-nums w-10 text-right">88%</span>
+              </div>
+
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-text-secondary w-40 shrink-0">Toques</span>
+                <div class="flex-1 h-2 rounded-full bg-surface-subtle overflow-hidden">
+                  <div class="h-full bg-header-dark rounded-full" style="width: 84%"></div>
+                </div>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-card-surface tabular-nums w-10 text-right">84%</span>
+              </div>
+
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-text-secondary w-40 shrink-0">Chances criadas</span>
+                <div class="flex-1 h-2 rounded-full bg-surface-subtle overflow-hidden">
+                  <div class="h-full bg-header-dark rounded-full" style="width: 78%"></div>
+                </div>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-card-surface tabular-nums w-10 text-right">78%</span>
+              </div>
+
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-text-secondary w-40 shrink-0">Disputas aéreas vencidas</span>
+                <div class="flex-1 h-2 rounded-full bg-surface-subtle overflow-hidden">
+                  <div class="h-full bg-text-secondary rounded-full" style="width: 68%"></div>
+                </div>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-card-surface tabular-nums w-10 text-right">68%</span>
+              </div>
+
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-text-secondary w-40 shrink-0">Ações defensivas</span>
+                <div class="flex-1 h-2 rounded-full bg-surface-subtle overflow-hidden">
+                  <div class="h-full bg-text-muted rounded-full" style="width: 54%"></div>
+                </div>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-card-surface tabular-nums w-10 text-right">54%</span>
+              </div>
+            </div>
+
+            <footer class="pt-gutter-sm border-t border-border-subtle flex items-center justify-between text-body-sm text-text-muted">
+              <span data-design-text-token="body-sm">Linha tracejada: média Sub-11</span>
+              <span data-design-text-token="body-sm">Exemplo ilustrativo</span>
+            </footer>
+          </article>
+        </section>
+
+      </div>
+    </main>
+
+    <!-- Interactive Modal: Cadastro Completo do Atleta -->
+    <div id="modal-cadastro" class="hidden fixed inset-0 z-50 bg-header-dark bg-opacity-60 flex items-center justify-center p-gutter-md" role="dialog" aria-modal="true" aria-labelledby="modal-cadastro-title">
+      <div class="bg-card-surface text-on-card-surface border border-border-subtle rounded-md max-w-2xl w-full p-gutter-xl shadow-lg flex flex-col gap-gutter-lg max-h-[1024px] overflow-y-auto" data-stitch-vh="max-h-[1024px]===max-h-screen">
+        <header class="flex items-center justify-between border-b border-border-subtle pb-gutter-sm">
+          <div>
+            <h2 id="modal-cadastro-title" data-design-text-token="headline-md" class="font-headline text-headline-md text-on-card-surface">Cadastro Completo — Tiago Uzêda</h2>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-text-muted">Prontuário federativo, vínculo e consentimento LGPD</p>
+          </div>
+          <button type="button" onclick="toggleModalCadastro(false)" aria-label="Fechar cadastro" class="w-8 h-8 rounded bg-surface-subtle text-on-surface-subtle flex items-center justify-center hover:bg-border-subtle">
+            <span class="material-symbols-outlined text-title-sm" aria-hidden="true">close</span>
+          </button>
+        </header>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+          <div class="p-gutter-sm bg-surface-subtle rounded">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-text-muted uppercase block">Nome completo</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Tiago Uzêda</span>
+          </div>
+          <div class="p-gutter-sm bg-surface-subtle rounded">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-text-muted uppercase block">Apelido / Camisa</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">T. Uzêda · #09</span>
+          </div>
+          <div class="p-gutter-sm bg-surface-subtle rounded">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-text-muted uppercase block">Data de nascimento &amp; Idade</span>
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-card-surface tabular-nums">24/11/2015 (10a 4m cronológicos)</span>
+          </div>
+          <div class="p-gutter-sm bg-surface-subtle rounded">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-text-muted uppercase block">País &amp; Pé dominante</span>
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-card-surface">Brasil · Direito</span>
+          </div>
+          <div class="p-gutter-sm bg-surface-subtle rounded">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-text-muted uppercase block">Fim do contrato / Vínculo</span>
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-card-surface tabular-nums">31/12/2027</span>
+          </div>
+          <div class="p-gutter-sm bg-surface-subtle rounded">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-text-muted uppercase block">Responsável legal</span>
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-card-surface">Carlos Uzêda (Pai)</span>
+          </div>
+          <div class="p-gutter-sm bg-surface-subtle rounded">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-text-muted uppercase block">Documentos</span>
+            <span data-design-text-token="body-md" class="font-body text-body-md text-success font-bold">RG, CPF &amp; Atestado Verificados</span>
+          </div>
+          <div class="p-gutter-sm bg-surface-subtle rounded">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-text-muted uppercase block">LGPD</span>
+            <span data-design-text-token="body-md" class="font-body text-body-md text-success font-bold">Termo de Consentimento Ativo</span>
+          </div>
+        </div>
+
+        <footer class="flex items-center justify-end gap-gutter-sm pt-gutter-sm border-t border-border-subtle">
+          <button type="button" onclick="toggleModalCadastro(false)" class="px-gutter-md py-gutter-sm rounded bg-header-dark text-on-header-dark font-label text-label-lg">
+            <span data-design-text-token="label-lg">Fechar</span>
+          </button>
+        </footer>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    var seguindo = false;
+    function toggleSeguir() {
+      seguindo = !seguindo;
+      var btn = document.getElementById('btn-seguir');
+      var txt = document.getElementById('txt-seguir');
+      var icon = document.getElementById('icon-seguir');
+      if (seguindo) {
+        btn.classList.remove('bg-header-dark', 'text-on-header-dark');
+        btn.classList.add('bg-success', 'text-on-success');
+        txt.textContent = 'Seguindo';
+        icon.textContent = 'check';
+      } else {
+        btn.classList.remove('bg-success', 'text-on-success');
+        btn.classList.add('bg-header-dark', 'text-on-header-dark');
+        txt.textContent = 'Seguir atleta';
+        icon.textContent = 'person_add';
+      }
+    }
+    function toggleModalCadastro(open) {
+      var modal = document.getElementById('modal-cadastro');
+      if (open) {
+        modal.classList.remove('hidden');
+      } else {
+        modal.classList.add('hidden');
+      }
+    }
+  </script>
+
+
+</body></html>

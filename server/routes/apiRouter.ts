@@ -7,6 +7,7 @@ import {
   createGuardianHandler,
   createLgpdConsentHandler,
   createTrophyHandler,
+  deleteAthletePhotoHandler,
   deleteCareerSpellHandler,
   deleteTrophyHandler,
   getAthleteHandler,
@@ -19,6 +20,7 @@ import {
   revokeLgpdConsentHandler,
   updateAthleteHandler,
   updateCareerSpellHandler,
+  uploadAthletePhotoHandler,
   verifyDocumentHandler,
 } from '../controllers/athletesController.ts';
 import {
@@ -53,10 +55,17 @@ import {
   listAthleteMatchesHandler,
   listGrowthHandler,
   updateGrowthHandler,
+  updateMatchHandler,
 } from '../controllers/performanceController.ts';
+import {
+  compareAthletesHandler,
+  getAthleteProfileOverviewHandler,
+  getSquadOverviewHandler,
+} from '../controllers/squadOverviewController.ts';
 import {
   createClubInvitationHandler,
   createOnboardingClubHandler,
+  deleteClubLogoHandler,
   getMeHandler,
   grantMembershipHandler,
   listClubCategoriesHandler,
@@ -69,6 +78,7 @@ import {
   revokeClubInvitationHandler,
   revokeMembershipHandler,
   syncSessionHandler,
+  uploadClubLogoHandler,
 } from '../controllers/usersController.ts';
 import {
   authenticateFirebaseUser,
@@ -79,9 +89,12 @@ import {
 import { redisRateLimiter } from '../middlewares/rateLimiter.ts';
 import { validateRequest } from '../middlewares/validate.ts';
 import { ValidationError } from '../utils/errors.ts';
+import { MAX_IMAGE_FILE_BYTES } from '../utils/imageValidation.ts';
 import {
   athleteChildIdParamSchema,
   athleteIdParamSchema,
+  athleteProfileOverviewQuerySchema,
+  compareAthletesQuerySchema,
   createAnamnesisSchema,
   createAthleteSchema,
   createBioimpedanceSchema,
@@ -109,10 +122,12 @@ import {
   recalculateAnalyticsBodySchema,
   revokeLgpdConsentSchema,
   scoutMetricsQuerySchema,
+  squadOverviewQuerySchema,
   updateAthleteSchema,
   updateCareerSpellSchema,
   updateGrowthSchema,
   updateInjurySchema,
+  updateMatchScoutSchema,
   updateProfileSchema,
   uuidParamSchema,
   verifyDocumentSchema,
@@ -149,6 +164,30 @@ const uploadSpreadsheet = multer({
   },
 });
 
+const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
+
+const uploadImage = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_IMAGE_FILE_BYTES,
+    files: 1,
+  },
+  fileFilter: (_req, file, cb) => {
+    const lower = file.originalname.toLowerCase();
+    const validExt =
+      lower.endsWith('.png') ||
+      lower.endsWith('.jpg') ||
+      lower.endsWith('.jpeg') ||
+      lower.endsWith('.webp');
+    const validMime = !file.mimetype || ALLOWED_IMAGE_MIMES.has(file.mimetype.toLowerCase());
+    if (!validExt || !validMime) {
+      cb(new ValidationError('Envie apenas imagens válidas nos formatos PNG, JPEG ou WebP.'));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
 export const apiRouter = Router();
 
 // Public readiness probe & UI status probe
@@ -176,6 +215,23 @@ apiRouter.get(
   validateRequest({ params: uuidParamSchema('clubId') }),
   requireClubScope,
   listClubCategoriesHandler,
+);
+
+apiRouter.post(
+  '/clubs/:clubId/logo',
+  validateRequest({ params: uuidParamSchema('clubId') }),
+  requireClubScope,
+  requireRoles('diretor', 'coordenador_tecnico'),
+  uploadImage.single('file'),
+  uploadClubLogoHandler,
+);
+
+apiRouter.delete(
+  '/clubs/:clubId/logo',
+  validateRequest({ params: uuidParamSchema('clubId') }),
+  requireClubScope,
+  requireRoles('diretor', 'coordenador_tecnico'),
+  deleteClubLogoHandler,
 );
 
 apiRouter.get(
@@ -243,11 +299,24 @@ apiRouter.delete(
 // All domain routes below require active X-Club-Id context
 apiRouter.use(requireClubScope);
 
+// --- Squad Overview, Comparison & Athlete Profile ---
+apiRouter.get(
+  '/squad/overview',
+  validateRequest({ query: squadOverviewQuerySchema }),
+  getSquadOverviewHandler,
+);
+
 // --- Athletes, Guardians, LGPD & Documents ---
 apiRouter.get(
   '/athletes',
   validateRequest({ query: listAthletesQuerySchema }),
   listAthletesHandler,
+);
+
+apiRouter.get(
+  '/athletes/compare',
+  validateRequest({ query: compareAthletesQuerySchema }),
+  compareAthletesHandler,
 );
 
 apiRouter.post(
@@ -264,12 +333,36 @@ apiRouter.get(
   getAthleteHandler,
 );
 
+apiRouter.get(
+  '/athletes/:athleteId/profile-overview',
+  validateRequest({ params: athleteIdParamSchema, query: athleteProfileOverviewQuerySchema }),
+  requireAthleteAccess(),
+  getAthleteProfileOverviewHandler,
+);
+
 apiRouter.patch(
   '/athletes/:athleteId',
   requireRoles('coordenador_tecnico', 'diretor', 'scout_analista'),
   validateRequest({ params: athleteIdParamSchema, body: updateAthleteSchema }),
   requireAthleteAccess(),
   updateAthleteHandler,
+);
+
+apiRouter.post(
+  '/athletes/:athleteId/photo',
+  requireRoles('coordenador_tecnico', 'diretor', 'scout_analista'),
+  validateRequest({ params: athleteIdParamSchema }),
+  requireAthleteAccess(),
+  uploadImage.single('file'),
+  uploadAthletePhotoHandler,
+);
+
+apiRouter.delete(
+  '/athletes/:athleteId/photo',
+  requireRoles('coordenador_tecnico', 'diretor', 'scout_analista'),
+  validateRequest({ params: athleteIdParamSchema }),
+  requireAthleteAccess(),
+  deleteAthletePhotoHandler,
 );
 
 apiRouter.get(
@@ -427,6 +520,13 @@ apiRouter.get(
   requireRoles('coordenador_tecnico', 'diretor', 'scout_analista', 'medico_fisiologia'),
   validateRequest({ params: uuidParamSchema('matchId') }),
   getMatchDetailHandler,
+);
+
+apiRouter.patch(
+  '/matches/:matchId',
+  requireRoles('coordenador_tecnico', 'diretor', 'scout_analista'),
+  validateRequest({ params: uuidParamSchema('matchId'), body: updateMatchScoutSchema }),
+  updateMatchHandler,
 );
 
 apiRouter.delete(
