@@ -119,8 +119,12 @@ import {
 } from '../validators/schemas.ts';
 
 const ALLOWED_SPREADSHEET_MIMES = new Set([
+  '',
   'text/csv',
+  'text/x-csv',
   'application/csv',
+  'application/x-csv',
+  'application/excel',
   'application/vnd.ms-excel',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'text/plain',
@@ -136,7 +140,7 @@ const uploadSpreadsheet = multer({
   fileFilter: (_req, file, cb) => {
     const lower = file.originalname.toLowerCase();
     const validExt = lower.endsWith('.csv') || lower.endsWith('.xlsx');
-    const validMime = ALLOWED_SPREADSHEET_MIMES.has(file.mimetype);
+    const validMime = !file.mimetype || ALLOWED_SPREADSHEET_MIMES.has(file.mimetype);
     if (!validExt || !validMime) {
       cb(new ValidationError('Envie apenas planilhas válidas nos formatos .csv ou .xlsx.'));
       return;

@@ -10,11 +10,19 @@
   },
   "rewrites": [
     {
+      "source": "/__/auth/(.*)",
+      "destination": "https://automated-micron-1pp0d.firebaseapp.com/__/auth/$1"
+    },
+    {
+      "source": "/__/firebase/init.json",
+      "destination": "https://automated-micron-1pp0d.firebaseapp.com/__/firebase/init.json"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/index?__path=$1"
     },
     {
-      "source": "/((?!api/|assets/|favicon\\.ico|.*\\..*).*)",
+      "source": "/((?!api/|assets/|__/auth/|__/firebase/|favicon\\.ico|.*\\..*).*)",
       "destination": "/index.html"
     }
   ]

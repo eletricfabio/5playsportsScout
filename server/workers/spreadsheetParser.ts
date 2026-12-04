@@ -93,7 +93,9 @@ export async function parseSpreadsheetBuffer(
   if (lowerName.endsWith('.csv')) {
     const text = buffer.toString('utf8').replace(/^\uFEFF/, '');
     const firstLine = text.split(/\r?\n/)[0] ?? '';
-    const delimiter = firstLine.includes(';') && !firstLine.includes(',') ? ';' : ',';
+    const semicolonCount = (firstLine.match(/;/g) ?? []).length;
+    const commaCount = (firstLine.match(/,/g) ?? []).length;
+    const delimiter = semicolonCount > 0 && semicolonCount >= commaCount ? ';' : ',';
 
     const records = parseCsvSync(text, {
       columns: true,

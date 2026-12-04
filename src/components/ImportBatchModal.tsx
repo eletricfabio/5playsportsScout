@@ -58,11 +58,13 @@ export function ImportBatchModal({
     void loadBatches();
   }, [open, defaultImportType, loadBatches]);
 
-  // Poll while any batch is enfileirado / processando
+  // Poll while any batch is genuinely active in Redis/BullMQ or actively processing
   useEffect(() => {
     if (!open) return;
     const hasPending = batches.some(
-      (b) => b.status === 'enfileirado' || b.status === 'processando',
+      (b) =>
+        b.status === 'processando' ||
+        (b.status === 'enfileirado' && Boolean(b.bullmqJobId)),
     );
     if (!hasPending) return;
     const timer = window.setInterval(() => {
@@ -79,6 +81,7 @@ export function ImportBatchModal({
     }
     setSubmitting(true);
     setError(null);
+    setActiveBatchErrors(null);
     try {
       const formData = new FormData();
       formData.append('importType', importType);
@@ -118,8 +121,8 @@ export function ImportBatchModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Importação em Lote via Fila Redis (BullMQ)"
-      subtitle="Envie planilhas reais (.csv ou .xlsx) para processamento assíncrono e auditoria."
+      title="Importação em Lote (.csv / .xlsx)"
+      subtitle="Envie planilhas reais (.csv ou .xlsx) para validação linha a linha, persistência e auditoria."
       maxWidthClass="max-w-3xl"
     >
       <div className="space-y-5">
@@ -162,8 +165,8 @@ export function ImportBatchModal({
 
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs text-text-muted">
-              O arquivo é validado linha a linha pelo worker BullMQ e gera histórico de erros
-              auditável.
+              O arquivo é validado linha a linha via fila ou processamento imediato, gerando histórico
+              de erros auditável.
             </p>
             <button
               type="submit"
@@ -171,7 +174,7 @@ export function ImportBatchModal({
               className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-header-dark px-4 py-2 text-xs font-bold text-on-header-dark hover:bg-gray-800 disabled:opacity-50"
             >
               <UploadCloud className="h-4 w-4 text-gold-accent" />
-              {submitting ? 'Enviando...' : 'Enfileirar Importação'}
+              {submitting ? 'Processando...' : 'Importar Planilha'}
             </button>
           </div>
         </form>
@@ -209,53 +212,69 @@ export function ImportBatchModal({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-subtle">
-                  {batches.map((b) => (
-                    <tr key={b.id} className="hover:bg-surface-subtle/60">
-                      <td className="px-3 py-2 font-medium text-on-card-surface">
-                        <div className="flex items-center gap-1.5">
-                          <FileSpreadsheet className="h-3.5 w-3.5 shrink-0 text-text-muted" />
-                          <span className="truncate max-w-[180px]">{b.originalFilename}</span>
-                        </div>
-                      </td>
-                      <td className="px-3 py-2 text-text-secondary">
-                        {IMPORT_TYPE_LABELS[b.importType]}
-                      </td>
-                      <td className="px-3 py-2 font-bold">
-                        <span
-                          className={
-                            b.status === 'concluido'
-                              ? 'text-success'
-                              : b.status === 'falhou'
-                                ? 'text-danger'
-                                : b.status === 'concluido_com_erros'
-                                  ? 'text-warning'
-                                  : 'text-bi-blue'
-                          }
-                        >
-                          {IMPORT_STATUS_LABELS[b.status]}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums">
-                        {b.successRows}/{b.totalRows}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums">
-                        {b.errorRows > 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => void handleInspectErrors(b.id)}
-                            className="font-bold text-danger underline"
+                  {batches.map((b) => {
+                    const successCount =
+                      b.successRows ?? (b.insertedRows ?? 0) + (b.updatedRows ?? 0);
+                    const fatalNote =
+                      b.errorSummary ??
+                      (typeof b.summaryJson?.fatalError === 'string'
+                        ? b.summaryJson.fatalError
+                        : null);
+                    return (
+                      <tr key={b.id} className="hover:bg-surface-subtle/60">
+                        <td className="px-3 py-2 font-medium text-on-card-surface">
+                          <div className="flex items-center gap-1.5">
+                            <FileSpreadsheet className="h-3.5 w-3.5 shrink-0 text-text-muted" />
+                            <span className="max-w-[180px] truncate" title={b.originalFilename}>
+                              {b.originalFilename}
+                            </span>
+                          </div>
+                          {fatalNote && (
+                            <p className="mt-0.5 max-w-[220px] truncate text-[11px] font-normal text-danger" title={fatalNote}>
+                              {fatalNote}
+                            </p>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-text-secondary">
+                          {IMPORT_TYPE_LABELS[b.importType]}
+                        </td>
+                        <td className="px-3 py-2 font-bold">
+                          <span
+                            className={
+                              b.status === 'concluido'
+                                ? 'text-success'
+                                : b.status === 'falhou'
+                                  ? 'text-danger'
+                                  : b.status === 'concluido_com_erros'
+                                    ? 'text-warning'
+                                    : 'text-bi-blue'
+                            }
                           >
-                            {b.errorRows} ver
-                          </button>
-                        ) : (
-                          '0'
-                        )}
-                      </td>
-                      <td className="px-3 py-2 tabular-nums text-text-muted">
-                        {formatDatePtBr(b.createdAt)}
-                      </td>
-                    </tr>
-                  ))}
+                            {IMPORT_STATUS_LABELS[b.status]}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">
+                          {successCount}/{b.totalRows ?? 0}
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">
+                          {b.errorRows > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleInspectErrors(b.id)}
+                              className="font-bold text-danger underline"
+                            >
+                              {b.errorRows} ver
+                            </button>
+                          ) : (
+                            '0'
+                          )}
+                        </td>
+                        <td className="px-3 py-2 tabular-nums text-text-muted">
+                          {formatDatePtBr(b.createdAt)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -264,9 +283,18 @@ export function ImportBatchModal({
 
         {activeBatchErrors && (
           <div className="rounded border border-danger/30 bg-danger-bg p-3">
-            <h4 className="text-xs font-bold text-danger">
-              Erros de Validação no Lote ({activeBatchErrors.rows.length} exibidos)
-            </h4>
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-xs font-bold text-danger">
+                Erros de Validação no Lote ({activeBatchErrors.rows.length} exibidos)
+              </h4>
+              <button
+                type="button"
+                onClick={() => setActiveBatchErrors(null)}
+                className="text-xs font-bold text-text-secondary hover:underline"
+              >
+                Ocultar
+              </button>
+            </div>
             <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto font-mono text-xs text-on-card-surface">
               {activeBatchErrors.rows.map((r) => (
                 <li key={r.id}>

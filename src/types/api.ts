@@ -586,11 +586,15 @@ export interface ImportBatchRecord {
   importType: ImportType;
   originalFilename: string;
   status: ImportStatus;
+  bullmqJobId?: string | null;
   totalRows: number;
   processedRows: number;
+  insertedRows?: number;
+  updatedRows?: number;
   successRows: number;
   errorRows: number;
   errorSummary: string | null;
+  summaryJson?: Record<string, unknown>;
   createdAt: string;
   finishedAt: string | null;
 }

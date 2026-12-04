@@ -17,7 +17,9 @@ export interface ImportBatchRecord {
   processedRows: number;
   insertedRows: number;
   updatedRows: number;
+  successRows: number;
   errorRows: number;
+  errorSummary: string | null;
   startedAt: string | null;
   finishedAt: string | null;
   summaryJson: Record<string, unknown>;
@@ -56,6 +58,11 @@ interface BatchDbRow {
 }
 
 function mapBatchRow(r: BatchDbRow): ImportBatchRecord {
+  const fatalError =
+    r.summary_json && typeof r.summary_json.fatalError === 'string'
+      ? r.summary_json.fatalError
+      : null;
+
   return {
     id: r.id,
     clubId: r.club_id,
@@ -70,10 +77,12 @@ function mapBatchRow(r: BatchDbRow): ImportBatchRecord {
     processedRows: r.processed_rows,
     insertedRows: r.inserted_rows,
     updatedRows: r.updated_rows,
+    successRows: r.inserted_rows + r.updated_rows,
     errorRows: r.error_rows,
+    errorSummary: fatalError,
     startedAt: r.started_at ? r.started_at.toISOString() : null,
     finishedAt: r.finished_at ? r.finished_at.toISOString() : null,
-    summaryJson: r.summary_json,
+    summaryJson: r.summary_json ?? {},
     createdAt: r.created_at.toISOString(),
   };
 }

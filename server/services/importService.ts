@@ -1,3 +1,4 @@
+import { bumpClubKpiEpoch } from '../cache/redis.ts';
 import {
   enqueueKpiRecalculationJob,
   enqueueSpreadsheetImportJob,
@@ -15,6 +16,7 @@ import type { ImportType } from '../types/domain.ts';
 import { sha256Hex } from '../utils/crypto.ts';
 import { NotFoundError, ValidationError } from '../utils/errors.ts';
 import type { PaginatedResult, PaginationParams } from '../utils/pagination.ts';
+import { processSpreadsheetImportJob } from './spreadsheetImportProcessor.ts';
 
 export async function submitSpreadsheetImport(params: {
   clubId: string;
@@ -42,7 +44,7 @@ export async function submitSpreadsheetImport(params: {
     fileSha256,
   });
 
-  const jobId = await enqueueSpreadsheetImportJob({
+  const jobData = {
     batchId: batch.id,
     clubId: params.clubId,
     uploadedByUserId: params.uploadedByUserId,
@@ -50,14 +52,21 @@ export async function submitSpreadsheetImport(params: {
     originalFilename: safeName,
     fileBase64: params.fileBuffer.toString('base64'),
     requestId: params.requestId ?? null,
-  });
-
-  await attachBullMqJobId(batch.id, jobId);
-
-  return {
-    ...batch,
-    bullmqJobId: jobId,
   };
+
+  const jobId = await enqueueSpreadsheetImportJob(jobData);
+  if (jobId) {
+    await attachBullMqJobId(batch.id, jobId);
+    return {
+      ...batch,
+      bullmqJobId: jobId,
+    };
+  }
+
+  // Fallback inline when no Redis/BullMQ worker is running (e.g., Vercel serverless)
+  await processSpreadsheetImportJob(jobData);
+  const updatedBatch = await findImportBatchById(batch.id, params.clubId);
+  return updatedBatch ?? batch;
 }
 
 export async function getImportBatch(
@@ -97,11 +106,12 @@ export async function triggerClubKpiRecalculation(params: {
   reason?: string;
   triggeredByUserId: string;
 }): Promise<{ jobId: string }> {
+  await bumpClubKpiEpoch(params.clubId);
   const jobId = await enqueueKpiRecalculationJob({
     clubId: params.clubId,
     athleteIds: params.athleteId ? [params.athleteId] : undefined,
     reason: params.reason ?? 'manual_api_trigger',
     triggeredByUserId: params.triggeredByUserId,
   });
-  return { jobId };
+  return { jobId: jobId ?? `inline:${Date.now()}` };
 }
