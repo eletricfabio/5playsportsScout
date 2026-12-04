@@ -597,6 +597,18 @@ export async function syncFirebaseSessionUser(
       emailVerified: identity.emailVerified,
     });
 
+    if (identity.emailVerified) {
+      await client.query(
+        `
+        UPDATE public.athlete_guardians
+        SET user_id = $1
+        WHERE email = $2
+          AND user_id IS NULL
+        `,
+        [dbUser.id, dbUser.email.trim().toLowerCase()],
+      );
+    }
+
     const [memberships, clubs] = await Promise.all([
       listActiveMembershipsByUserId(dbUser.id, client),
       listUserAccessibleClubs(dbUser.id, client),
@@ -739,16 +751,50 @@ export async function grantClubMembership(
 export async function revokeClubMembership(
   membershipId: string,
   clubId: string,
-): Promise<boolean> {
-  const res = await dbQuery(
-    `
-    UPDATE public.user_club_memberships
-    SET is_active = FALSE, revoked_at = NOW()
-    WHERE id = $1 AND club_id = $2 AND is_active = TRUE
-    `,
-    [membershipId, clubId],
-  );
-  return (res.rowCount ?? 0) > 0;
+): Promise<'revoked' | 'not_found' | 'last_director'> {
+  return withTransaction(async (client) => {
+    const targetRes = await client.query<{ id: string; role: RbacRole }>(
+      `
+      SELECT id, role
+      FROM public.user_club_memberships
+      WHERE id = $1 AND club_id = $2 AND is_active = TRUE
+      FOR UPDATE
+      `,
+      [membershipId, clubId],
+    );
+
+    const target = targetRes.rows[0];
+    if (!target) {
+      return 'not_found';
+    }
+
+    if (target.role === 'diretor') {
+      const countRes = await client.query<{ total: number }>(
+        `
+        SELECT COUNT(*)::int AS total
+        FROM public.user_club_memberships
+        WHERE club_id = $1
+          AND role = 'diretor'
+          AND is_active = TRUE
+          AND revoked_at IS NULL
+        `,
+        [clubId],
+      );
+      if ((countRes.rows[0]?.total ?? 0) <= 1) {
+        return 'last_director';
+      }
+    }
+
+    await client.query(
+      `
+      UPDATE public.user_club_memberships
+      SET is_active = FALSE, revoked_at = NOW()
+      WHERE id = $1 AND club_id = $2 AND is_active = TRUE
+      `,
+      [membershipId, clubId],
+    );
+    return 'revoked';
+  });
 }
 
 export async function createClubWithDirector(input: {
@@ -899,6 +945,82 @@ export async function createClubInvitation(input: {
     ],
   );
   return { id: res.rows[0].id };
+}
+
+export async function findClubSummaryById(clubId: string): Promise<ClubSummary | null> {
+  const res = await dbQuery<{
+    id: string;
+    name: string;
+    short_code: string;
+    country: string;
+    city: string | null;
+    state_uf: string | null;
+    logo_storage_key: string | null;
+    is_active: boolean;
+  }>(
+    `
+    SELECT id, name, short_code, country, city, state_uf, logo_storage_key, is_active
+    FROM public.clubs
+    WHERE id = $1
+    LIMIT 1
+    `,
+    [clubId],
+  );
+  const r = res.rows[0];
+  if (!r) return null;
+  return {
+    id: r.id,
+    name: r.name,
+    shortCode: r.short_code,
+    country: r.country,
+    city: r.city,
+    stateUf: r.state_uf,
+    logoStorageKey: r.logo_storage_key,
+    isActive: r.is_active,
+  };
+}
+
+export async function findClubInvitationById(
+  invitationId: string,
+  clubId: string,
+): Promise<ClubInvitationRecord | null> {
+  const res = await dbQuery<{
+    id: string;
+    club_id: string;
+    email: string;
+    category_id: string | null;
+    category_name: string | null;
+    role: RbacRole;
+    status: 'pendente' | 'aceito' | 'revogado' | 'expirado';
+    expires_at: Date;
+    accepted_at: Date | null;
+    created_at: Date;
+  }>(
+    `
+    SELECT
+      i.id, i.club_id, i.email::TEXT, i.category_id, cat.name AS category_name,
+      i.role, i.status, i.expires_at, i.accepted_at, i.created_at
+    FROM public.club_email_invitations i
+    LEFT JOIN public.categories cat ON cat.id = i.category_id
+    WHERE i.id = $1 AND i.club_id = $2
+    LIMIT 1
+    `,
+    [invitationId, clubId],
+  );
+  const r = res.rows[0];
+  if (!r) return null;
+  return {
+    id: r.id,
+    clubId: r.club_id,
+    email: r.email,
+    categoryId: r.category_id,
+    categoryName: r.category_name,
+    role: r.role,
+    status: r.status,
+    expiresAt: r.expires_at.toISOString(),
+    acceptedAt: r.accepted_at ? r.accepted_at.toISOString() : null,
+    createdAt: r.created_at.toISOString(),
+  };
 }
 
 export async function revokeClubInvitation(

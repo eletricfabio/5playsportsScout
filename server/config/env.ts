@@ -82,6 +82,10 @@ const envSchema = z.object({
   LGPD_CPF_ENCRYPTION_KEY: optionalString(''),
   LGPD_CPF_HMAC_KEY: optionalString(''),
 
+  // Transactional E-mail (Resend optional server-side)
+  RESEND_API_KEY: optionalString(''),
+  MAIL_FROM: optionalString('5Play Sports Scout <onboarding@resend.dev>'),
+
   // Workers & Rate Limit
   BULLMQ_IMPORT_CONCURRENCY: optionalInt(1, 20, 2),
   BULLMQ_KPI_CONCURRENCY: optionalInt(1, 32, 4),

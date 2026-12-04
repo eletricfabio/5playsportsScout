@@ -214,6 +214,12 @@ export interface RequestContextInfo {
   userAgent: string | null;
 }
 
+export interface LgpdComplianceContext {
+  scope: LgpdScope;
+  hasActiveConsent: boolean;
+  isMinor: boolean;
+}
+
 declare global {
   namespace Express {
     interface Request {
@@ -221,6 +227,7 @@ declare global {
       firebaseIdentity?: VerifiedFirebaseIdentity;
       authUser?: AuthenticatedUser;
       clubContext?: ActiveClubContext;
+      lgpdCompliance?: LgpdComplianceContext;
     }
   }
 }

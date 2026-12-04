@@ -65,6 +65,7 @@ import {
   listMyClubsHandler,
   logoutSessionHandler,
   patchMeHandler,
+  resendClubInvitationHandler,
   revokeClubInvitationHandler,
   revokeMembershipHandler,
   syncSessionHandler,
@@ -213,6 +214,16 @@ apiRouter.post(
   requireClubScope,
   requireRoles('coordenador_tecnico', 'diretor'),
   createClubInvitationHandler,
+);
+
+apiRouter.post(
+  '/clubs/:clubId/invitations/:invitationId/resend',
+  validateRequest({
+    params: uuidParamSchema('clubId').merge(uuidParamSchema('invitationId')),
+  }),
+  requireClubScope,
+  requireRoles('coordenador_tecnico', 'diretor'),
+  resendClubInvitationHandler,
 );
 
 apiRouter.delete(

@@ -4,6 +4,8 @@ import { recordAuditTrail } from '../middlewares/auth.ts';
 import {
   createClubInvitation,
   createClubWithDirector,
+  findClubInvitationById,
+  findClubSummaryById,
   grantClubMembership,
   listActiveMembershipsByUserId,
   listClubCategories,
@@ -15,8 +17,9 @@ import {
   syncFirebaseSessionUser,
   updateUserProfile,
 } from '../repositories/usersRepository.ts';
+import { dispatchClubInvitationEmail } from '../services/emailService.ts';
 import type { RbacRole } from '../types/domain.ts';
-import { NotFoundError, UnauthorizedError } from '../utils/errors.ts';
+import { ConflictError, NotFoundError, UnauthorizedError } from '../utils/errors.ts';
 
 export async function syncSessionHandler(
   req: Request,
@@ -236,9 +239,15 @@ export async function revokeMembershipHandler(
   next: NextFunction,
 ): Promise<void> {
   try {
-    const revoked = await revokeClubMembership(req.params.membershipId, req.clubContext!.clubId);
-    if (!revoked) {
+    const outcome = await revokeClubMembership(req.params.membershipId, req.clubContext!.clubId);
+    if (outcome === 'not_found') {
       throw new NotFoundError('Vínculo de usuário não encontrado ou já revogado.');
+    }
+    if (outcome === 'last_director') {
+      throw new ConflictError(
+        'Não é possível remover o último Diretor ativo do clube.',
+        'LAST_DIRECTOR_PROTECTED',
+      );
     }
 
     await recordAuditTrail(req, {
@@ -273,13 +282,29 @@ export async function createClubInvitationHandler(
   next: NextFunction,
 ): Promise<void> {
   try {
+    const clubId = req.clubContext!.clubId;
     const body = req.body as { email: string; categoryId: string | null; role: RbacRole };
     const created = await createClubInvitation({
-      clubId: req.clubContext!.clubId,
+      clubId,
       email: body.email,
       categoryId: body.categoryId ?? null,
       role: body.role,
       invitedByUserId: req.authUser!.id,
+    });
+
+    const [club, invitation] = await Promise.all([
+      findClubSummaryById(clubId),
+      findClubInvitationById(created.id, clubId),
+    ]);
+
+    const emailDelivery = await dispatchClubInvitationEmail({
+      req,
+      toEmail: body.email.trim().toLowerCase(),
+      clubName: club?.name || 'Clube 5Play',
+      clubShortCode: club?.shortCode || '5PLAY',
+      role: body.role,
+      categoryName: invitation?.categoryName ?? null,
+      inviterName: req.authUser!.fullName,
     });
 
     await recordAuditTrail(req, {
@@ -290,10 +315,51 @@ export async function createClubInvitationHandler(
         email: body.email.toLowerCase(),
         role: body.role,
         categoryId: body.categoryId,
+        emailSent: emailDelivery.sent,
+        emailProvider: emailDelivery.provider,
       },
     });
 
-    res.status(201).json({ data: created });
+    res.status(201).json({
+      data: {
+        id: created.id,
+        emailDelivery,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function resendClubInvitationHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const clubId = req.clubContext!.clubId;
+    const invitation = await findClubInvitationById(req.params.invitationId, clubId);
+    if (!invitation || invitation.status !== 'pendente') {
+      throw new NotFoundError('Convite pendente não encontrado para reenvio.');
+    }
+
+    const club = await findClubSummaryById(clubId);
+    const emailDelivery = await dispatchClubInvitationEmail({
+      req,
+      toEmail: invitation.email,
+      clubName: club?.name || 'Clube 5Play',
+      clubShortCode: club?.shortCode || '5PLAY',
+      role: invitation.role,
+      categoryName: invitation.categoryName,
+      inviterName: req.authUser!.fullName,
+    });
+
+    res.status(200).json({
+      data: {
+        id: invitation.id,
+        emailDelivery,
+      },
+    });
   } catch (err) {
     next(err);
   }

@@ -8,26 +8,25 @@ import {
   Plus,
   Ruler,
   Search,
-  Trash2,
+  ShieldAlert,
   UserPlus,
   Users,
 } from 'lucide-react';
 import { AuthClubGate } from './components/AuthClubGate';
 import { CareerTrophiesView } from './components/CareerTrophiesView';
 import { ClinicalBioAnamnesisView } from './components/ClinicalBioAnamnesisView';
+import { ClubAccessModal } from './components/ClubAccessModal';
 import { HubScoutView } from './components/HubScoutView';
 import { Modal } from './components/Modal';
 import { RegistrationGrowthView } from './components/RegistrationGrowthView';
 import { EmptyStateCard, ErrorAlertCard, LoadingCardGrid } from './components/StateFeedback';
 import { AuthSessionProvider, useAuthSession } from './contexts/AuthSessionContext';
 import { apiRequest } from './lib/apiClient';
-import { formatDatePtBr, formatDecimalPtBr, POSITION_LABELS, ROLE_LABELS } from './lib/formatters';
+import { formatDatePtBr, formatDecimalPtBr, POSITION_LABELS } from './lib/formatters';
 import type {
   AthleteRecord,
-  ClubInvitationRecord,
   DominantFoot,
   PaginatedResponse,
-  RbacRole,
   TacticalPosition,
 } from './types/api';
 
@@ -64,6 +63,7 @@ function AppWorkspace() {
     activeRoles,
     canCreateAthlete,
     canManageAccess,
+    syncSession,
     exitWorkspace,
     logout,
   } = useAuthSession();
@@ -92,78 +92,16 @@ function AppWorkspace() {
   const [aSecondaryPos, setASecondaryPos] = useState('');
   const [aBondType, setABondType] = useState('Formação Base');
 
-  // Club Invitations Modal (Director / Coordinator)
-  const [invitationsOpen, setInvitationsOpen] = useState(false);
-  const [invitations, setInvitations] = useState<ClubInvitationRecord[]>([]);
-  const [invitationsLoading, setInvitationsLoading] = useState(false);
-  const [invitationsError, setInvitationsError] = useState<unknown>(null);
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState<RbacRole>('scout_analista');
-  const [inviteCategoryId, setInviteCategoryId] = useState('');
-  const [submittingInvite, setSubmittingInvite] = useState(false);
+  // Club Access Modal (Invitations + Memberships + RBAC Analysis)
+  const [accessModalOpen, setAccessModalOpen] = useState(false);
 
   useEffect(() => {
     if (!workspaceEntered || !selectedClubId) {
       setAthletes([]);
       setSelectedAthleteId(null);
-      setInvitationsOpen(false);
+      setAccessModalOpen(false);
     }
   }, [workspaceEntered, selectedClubId]);
-
-  const loadInvitations = useCallback(async () => {
-    if (!selectedClubId) return;
-    setInvitationsLoading(true);
-    setInvitationsError(null);
-    try {
-      const res = await apiRequest<{ data: ClubInvitationRecord[] }>(
-        `/clubs/${selectedClubId}/invitations`,
-        { context: { clubId: selectedClubId } },
-      );
-      setInvitations(res.data);
-    } catch (err) {
-      setInvitationsError(err);
-    } finally {
-      setInvitationsLoading(false);
-    }
-  }, [selectedClubId]);
-
-  async function handleCreateInvitation(e: FormEvent) {
-    e.preventDefault();
-    if (!selectedClubId || !inviteEmail.trim()) return;
-    setSubmittingInvite(true);
-    setInvitationsError(null);
-    try {
-      await apiRequest<{ data: { id: string } }>(`/clubs/${selectedClubId}/invitations`, {
-        method: 'POST',
-        context: { clubId: selectedClubId },
-        body: {
-          email: inviteEmail.trim(),
-          role: inviteRole,
-          categoryId: inviteCategoryId || null,
-        },
-      });
-      setInviteEmail('');
-      await loadInvitations();
-    } catch (err) {
-      setInvitationsError(err);
-    } finally {
-      setSubmittingInvite(false);
-    }
-  }
-
-  async function handleRevokeInvitation(invitationId: string) {
-    if (!selectedClubId) return;
-    setInvitationsError(null);
-    try {
-      await apiRequest(`/clubs/${selectedClubId}/invitations/${invitationId}`, {
-        method: 'DELETE',
-        context: { clubId: selectedClubId },
-      });
-      await loadInvitations();
-    } catch (err) {
-      setInvitationsError(err);
-    }
-  }
 
   const loadAthletes = useCallback(async () => {
     if (!workspaceEntered || !selectedClubId) return;
@@ -300,10 +238,7 @@ function AppWorkspace() {
             {canManageAccess && (
               <button
                 type="button"
-                onClick={() => {
-                  setInvitationsOpen(true);
-                  void loadInvitations();
-                }}
+                onClick={() => setAccessModalOpen(true)}
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-white/20 px-2.5 py-1.5 text-xs font-bold text-gray-200 hover:bg-white/10"
               >
                 <UserPlus className="h-3.5 w-3.5 text-gold-accent" />
@@ -436,6 +371,28 @@ function AppWorkspace() {
           />
         ) : (
           <>
+            {activeAthlete.isMinor &&
+              activeAthlete.latestLgpdStatus !== 'ativo' &&
+              activeTab !== 'cadastro_crescimento' && (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning-bg px-4 py-2.5 text-xs text-on-warning-bg">
+                  <div className="flex items-center gap-2.5">
+                    <ShieldAlert className="h-4 w-4 shrink-0 text-warning" />
+                    <span>
+                      <strong>Governança LGPD Pendente para Menor:</strong> Os módulos continuam
+                      liberados para a comissão do clube. Quando desejar, vincule o responsável
+                      legal e registre o termo LGPD.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('cadastro_crescimento')}
+                    className="shrink-0 rounded bg-header-dark px-3 py-1 font-bold text-white hover:bg-gray-800"
+                  >
+                    Regularizar Responsável &amp; LGPD
+                  </button>
+                </div>
+              )}
+
             {activeTab === 'hub_scout' && (
               <HubScoutView
                 athlete={activeAthlete}
@@ -460,6 +417,8 @@ function AppWorkspace() {
                 athlete={activeAthlete}
                 context={apiContext}
                 activeRoles={activeRoles}
+                canManageAccess={canManageAccess}
+                onOpenAccessModal={() => setAccessModalOpen(true)}
               />
             )}
 
@@ -633,144 +592,15 @@ function AppWorkspace() {
         </form>
       </Modal>
 
-      {/* Modal: Liberar Acessos por E-mail (Google / Corporativo) */}
-      <Modal
-        open={invitationsOpen}
-        onClose={() => setInvitationsOpen(false)}
-        title="Liberar Acessos por E-mail"
-        subtitle={
-          activeClub
-            ? `${activeClub.name} · Usuários que entrarem com Google usando o e-mail autorizado recebem o perfil automaticamente.`
-            : undefined
-        }
-        maxWidthClass="max-w-2xl"
-      >
-        <div className="space-y-5">
-          {Boolean(invitationsError) && (
-            <ErrorAlertCard error={invitationsError} onRetry={() => void loadInvitations()} />
-          )}
-
-          <form
-            onSubmit={handleCreateInvitation}
-            className="space-y-3 rounded-md border border-border-subtle bg-surface-subtle p-4"
-          >
-            <h4 className="text-xs font-bold uppercase tracking-wide text-text-secondary">
-              Autorizar Novo E-mail no Clube
-            </h4>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="sm:col-span-3">
-                <label className="block text-xs font-bold text-text-secondary">
-                  E-mail Google ou Corporativo *
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  placeholder="profissional@gmail.com"
-                  className="mt-1 w-full rounded border border-border-strong bg-card-surface px-3 py-2 text-sm"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-bold text-text-secondary">
-                  Perfil RBAC *
-                </label>
-                <select
-                  value={inviteRole}
-                  onChange={(e) => setInviteRole(e.target.value as RbacRole)}
-                  className="mt-1 w-full rounded border border-border-strong bg-card-surface px-3 py-2 text-sm"
-                >
-                  {(Object.keys(ROLE_LABELS) as RbacRole[]).map((role) => (
-                    <option key={role} value={role}>
-                      {ROLE_LABELS[role]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-text-secondary">
-                  Categoria
-                </label>
-                <select
-                  value={inviteCategoryId}
-                  onChange={(e) => setInviteCategoryId(e.target.value)}
-                  className="mt-1 w-full rounded border border-border-strong bg-card-surface px-3 py-2 text-sm"
-                >
-                  <option value="">Todas (Geral)</option>
-                  {categories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={submittingInvite}
-                className="inline-flex items-center gap-1.5 rounded bg-header-dark px-4 py-2 text-xs font-bold text-white hover:bg-gray-800 disabled:opacity-60"
-              >
-                <UserPlus className="h-3.5 w-3.5 text-gold-accent" />
-                {submittingInvite ? 'Liberando...' : 'Autorizar E-mail'}
-              </button>
-            </div>
-          </form>
-
-          <div className="space-y-2">
-            <h4 className="text-xs font-bold uppercase tracking-wide text-text-secondary">
-              Convites &amp; Liberações do Clube
-            </h4>
-            {invitationsLoading ? (
-              <div className="h-16 rounded bg-surface-subtle" />
-            ) : invitations.length === 0 ? (
-              <p className="rounded border border-dashed border-border-subtle p-4 text-center text-xs text-text-muted">
-                Nenhum e-mail autorizado cadastrado para este clube.
-              </p>
-            ) : (
-              <div className="max-h-64 divide-y divide-border-subtle overflow-y-auto rounded border border-border-subtle">
-                {invitations.map((inv) => (
-                  <div
-                    key={inv.id}
-                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
-                  >
-                    <div>
-                      <p className="font-bold text-on-card-surface">{inv.email}</p>
-                      <p className="text-text-muted">
-                        {ROLE_LABELS[inv.role]}
-                        {inv.categoryName ? ` · ${inv.categoryName}` : ' · Todas as categorias'}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`rounded px-2 py-0.5 font-bold uppercase ${
-                          inv.status === 'aceito'
-                            ? 'bg-success-bg text-success'
-                            : inv.status === 'pendente'
-                              ? 'bg-gold-soft text-on-card-surface'
-                              : 'bg-surface-subtle text-text-muted'
-                        }`}
-                      >
-                        {inv.status}
-                      </span>
-                      {inv.status === 'pendente' && (
-                        <button
-                          type="button"
-                          onClick={() => void handleRevokeInvitation(inv.id)}
-                          title="Revogar convite"
-                          className="rounded p-1 text-text-muted hover:bg-danger-bg hover:text-danger"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      </Modal>
+      <ClubAccessModal
+        open={accessModalOpen}
+        onClose={() => setAccessModalOpen(false)}
+        clubId={selectedClubId}
+        clubName={activeClub?.name || 'Clube'}
+        categories={categories}
+        currentUserId={authUser?.id}
+        onCurrentUserRolesChanged={syncSession}
+      />
     </div>
   );
 }

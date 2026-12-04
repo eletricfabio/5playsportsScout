@@ -23,6 +23,7 @@ import {
   listTrophies,
   updateCareerSpell,
 } from '../repositories/careerRepository.ts';
+import { findUserByEmail } from '../repositories/usersRepository.ts';
 import type { CareerTier, TacticalPosition } from '../types/domain.ts';
 import { encryptCpf } from '../utils/crypto.ts';
 import { NotFoundError } from '../utils/errors.ts';
@@ -179,15 +180,24 @@ export async function createGuardianHandler(
     };
 
     const cpfCrypto = cpf ? encryptCpf(cpf) : null;
+    const normalizedEmail = rest.email ? rest.email.trim().toLowerCase() : null;
+
+    let linkedUserId = rest.userId ?? null;
+    if (!linkedUserId && normalizedEmail) {
+      const existingUser = await findUserByEmail(normalizedEmail);
+      if (existingUser) {
+        linkedUserId = existingUser.id;
+      }
+    }
 
     const guardian = await createGuardian({
       athleteId: req.params.athleteId,
-      userId: rest.userId ?? null,
+      userId: linkedUserId,
       fullName: rest.fullName,
       relationship: rest.relationship,
       cpfEncrypted: cpfCrypto?.encrypted ?? null,
       cpfHmacHash: cpfCrypto?.hmacHash ?? null,
-      email: rest.email ?? null,
+      email: normalizedEmail,
       phone: rest.phone ?? null,
       isPrimaryLegalGuardian: rest.isPrimaryLegalGuardian ?? true,
     });
@@ -197,7 +207,11 @@ export async function createGuardianHandler(
       resourceTable: 'athlete_guardians',
       resourceId: guardian.id,
       athleteId: req.params.athleteId,
-      changesJson: { relationship: guardian.relationship, hasCpfRegistered: guardian.hasCpfRegistered },
+      changesJson: {
+        relationship: guardian.relationship,
+        hasCpfRegistered: guardian.hasCpfRegistered,
+        cpfVaultConfigured: cpfCrypto ? cpfCrypto.vaultConfigured : null,
+      },
     });
 
     res.status(201).json({ data: guardian });

@@ -99,6 +99,7 @@ export function RegistrationGrowthView({
   const [documents, setDocuments] = useState<AthleteDocumentRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
+  const [modalError, setModalError] = useState<unknown>(null);
   const [submitting, setSubmitting] = useState(false);
 
   // Modals
@@ -178,52 +179,75 @@ export function RegistrationGrowthView({
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
-    try {
-      const [growthRes, docsRes] = await Promise.all([
-        apiRequest<
-          PaginatedResponse<GrowthAssessmentRecord> & { governance: GrowthGovernanceSummary }
-        >(`/athletes/${athlete.id}/growth`, {
+    let firstError: unknown = null;
+
+    const [growthSettled, docsSettled] = await Promise.allSettled([
+      apiRequest<
+        PaginatedResponse<GrowthAssessmentRecord> & { governance: GrowthGovernanceSummary }
+      >(`/athletes/${athlete.id}/growth`, {
+        context,
+        query: { page: 1, limit: 50 },
+      }),
+      apiRequest<{ data: AthleteDocumentRecord[] }>(`/athletes/${athlete.id}/documents`, {
+        context,
+      }),
+    ]);
+
+    if (growthSettled.status === 'fulfilled') {
+      setGrowthRecords(growthSettled.value.data);
+      setGovernance(growthSettled.value.governance);
+    } else {
+      firstError = firstError ?? growthSettled.reason;
+    }
+
+    if (docsSettled.status === 'fulfilled') {
+      setDocuments(docsSettled.value.data);
+    } else {
+      firstError = firstError ?? docsSettled.reason;
+    }
+
+    if (canReadGuardiansLgpd) {
+      const [guardSettled, consentSettled] = await Promise.allSettled([
+        apiRequest<{ data: GuardianRecord[] }>(`/athletes/${athlete.id}/guardians`, {
           context,
-          query: { page: 1, limit: 50 },
         }),
-        apiRequest<{ data: AthleteDocumentRecord[] }>(`/athletes/${athlete.id}/documents`, {
+        apiRequest<{ data: LgpdConsentRecord[] }>(`/athletes/${athlete.id}/lgpd-consents`, {
           context,
         }),
       ]);
-      setGrowthRecords(growthRes.data);
-      setGovernance(growthRes.governance);
-      setDocuments(docsRes.data);
 
-      if (canReadGuardiansLgpd) {
-        const [guardRes, consentRes] = await Promise.all([
-          apiRequest<{ data: GuardianRecord[] }>(`/athletes/${athlete.id}/guardians`, {
-            context,
-          }),
-          apiRequest<{ data: LgpdConsentRecord[] }>(`/athletes/${athlete.id}/lgpd-consents`, {
-            context,
-          }),
-        ]);
-        setGuardians(guardRes.data);
-        setConsents(consentRes.data);
-        if (guardRes.data[0] && !lgpdGuardianId) {
-          setLgpdGuardianId(guardRes.data[0].id);
+      if (guardSettled.status === 'fulfilled') {
+        const list = guardSettled.value.data;
+        setGuardians(list);
+        if (list[0]) {
+          setLgpdGuardianId((prev) => (prev && list.some((g) => g.id === prev) ? prev : list[0].id));
         }
       } else {
-        setGuardians([]);
-        setConsents([]);
+        firstError = firstError ?? guardSettled.reason;
       }
-    } catch (err) {
-      setError(err);
-    } finally {
-      setLoading(false);
+
+      if (consentSettled.status === 'fulfilled') {
+        setConsents(consentSettled.value.data);
+      } else {
+        firstError = firstError ?? consentSettled.reason;
+      }
+    } else {
+      setGuardians([]);
+      setConsents([]);
     }
-  }, [athlete.id, context, canReadGuardiansLgpd, lgpdGuardianId]);
+
+    if (firstError) {
+      setError(firstError);
+    }
+    setLoading(false);
+  }, [athlete.id, context, canReadGuardiansLgpd]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
 
   function openNewGrowthModal() {
+    setModalError(null);
     setEditingGrowth(null);
     setGRecordType('consolidado');
     setGAssessedAt(new Date().toISOString().slice(0, 10));
@@ -242,6 +266,7 @@ export function RegistrationGrowthView({
   }
 
   function openPatchGrowthModal(rec: GrowthAssessmentRecord) {
+    setModalError(null);
     setEditingGrowth(rec);
     setGRecordType(rec.recordType);
     setGAssessedAt(rec.assessedAt ?? '');
@@ -275,7 +300,7 @@ export function RegistrationGrowthView({
   async function handleSaveAthlete(e: FormEvent) {
     e.preventDefault();
     setSubmitting(true);
-    setError(null);
+    setModalError(null);
     try {
       await apiRequest(`/athletes/${athlete.id}`, {
         method: 'PATCH',
@@ -295,7 +320,7 @@ export function RegistrationGrowthView({
       setEditAthleteOpen(false);
       onAthleteUpdated();
     } catch (err) {
-      setError(err);
+      setModalError(err);
     } finally {
       setSubmitting(false);
     }
@@ -304,7 +329,7 @@ export function RegistrationGrowthView({
   async function handleSaveGrowth(e: FormEvent) {
     e.preventDefault();
     setSubmitting(true);
-    setError(null);
+    setModalError(null);
     try {
       const payload = {
         recordType: gRecordType,
@@ -338,7 +363,7 @@ export function RegistrationGrowthView({
       setGrowthModalOpen(false);
       await loadData();
     } catch (err) {
-      setError(err);
+      setModalError(err);
     } finally {
       setSubmitting(false);
     }
@@ -347,20 +372,21 @@ export function RegistrationGrowthView({
   async function handleCreateGuardian(e: FormEvent) {
     e.preventDefault();
     setSubmitting(true);
-    setError(null);
+    setModalError(null);
     try {
-      await apiRequest(`/athletes/${athlete.id}/guardians`, {
+      const res = await apiRequest<{ data: { id: string } }>(`/athletes/${athlete.id}/guardians`, {
         method: 'POST',
         context,
         body: {
           fullName: guardName.trim(),
           relationship: guardRelation.trim(),
           cpf: guardCpf.trim() || undefined,
-          email: guardEmail.trim() || null,
+          email: guardEmail.trim() ? guardEmail.trim().toLowerCase() : null,
           phone: guardPhone.trim() || null,
           isPrimaryLegalGuardian: true,
         },
       });
+      setLgpdGuardianId(res.data.id);
       setGuardianModalOpen(false);
       setGuardName('');
       setGuardCpf('');
@@ -368,7 +394,7 @@ export function RegistrationGrowthView({
       setGuardPhone('');
       await loadData();
     } catch (err) {
-      setError(err);
+      setModalError(err);
     } finally {
       setSubmitting(false);
     }
@@ -377,7 +403,7 @@ export function RegistrationGrowthView({
   async function handleCreateLgpdConsent(e: FormEvent) {
     e.preventDefault();
     setSubmitting(true);
-    setError(null);
+    setModalError(null);
     try {
       await apiRequest(`/athletes/${athlete.id}/lgpd-consents`, {
         method: 'POST',
@@ -396,7 +422,7 @@ export function RegistrationGrowthView({
       await loadData();
       onAthleteUpdated();
     } catch (err) {
-      setError(err);
+      setModalError(err);
     } finally {
       setSubmitting(false);
     }
@@ -419,7 +445,7 @@ export function RegistrationGrowthView({
   async function handleCreateDocument(e: FormEvent) {
     e.preventDefault();
     setSubmitting(true);
-    setError(null);
+    setModalError(null);
     try {
       await apiRequest(`/athletes/${athlete.id}/documents`, {
         method: 'POST',
@@ -439,7 +465,7 @@ export function RegistrationGrowthView({
       setDocChecksum('');
       await loadData();
     } catch (err) {
-      setError(err);
+      setModalError(err);
     } finally {
       setSubmitting(false);
     }
@@ -532,7 +558,10 @@ export function RegistrationGrowthView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEditAthleteOpen(true)}
+                    onClick={() => {
+                      setModalError(null);
+                      setEditAthleteOpen(true);
+                    }}
                     className="inline-flex items-center gap-1.5 whitespace-nowrap rounded bg-header-dark px-3 py-1.5 text-xs font-bold text-white hover:bg-gray-800"
                   >
                     <Edit3 className="h-3.5 w-3.5 text-gold-accent" />
@@ -1041,7 +1070,10 @@ export function RegistrationGrowthView({
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => setGuardianModalOpen(true)}
+                  onClick={() => {
+                    setModalError(null);
+                    setGuardianModalOpen(true);
+                  }}
                   className="rounded border border-border-strong px-2.5 py-1 text-xs font-bold hover:bg-surface-subtle"
                 >
                   + Responsável
@@ -1049,7 +1081,10 @@ export function RegistrationGrowthView({
                 {guardians.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setLgpdModalOpen(true)}
+                    onClick={() => {
+                      setModalError(null);
+                      setLgpdModalOpen(true);
+                    }}
                     className="rounded bg-header-dark px-2.5 py-1 text-xs font-bold text-white"
                   >
                     + Termo LGPD
@@ -1102,8 +1137,9 @@ export function RegistrationGrowthView({
                 </h4>
                 {consents.length === 0 ? (
                   <p className="mt-1 text-xs text-warning">
-                    Nenhum termo LGPD registrado. Escopos clínicos e biométricos permanecem
-                    bloqueados para menores até assinatura.
+                    Nenhum termo LGPD registrado ainda para este atleta. Os módulos continuam
+                    liberados para operação do clube; recomenda-se vincular o responsável e
+                    registrar o consentimento para conformidade LGPD.
                   </p>
                 ) : (
                   <div className="mt-2 divide-y divide-border-subtle rounded border border-border-subtle">
@@ -1165,7 +1201,10 @@ export function RegistrationGrowthView({
             {canManageDocs && (
               <button
                 type="button"
-                onClick={() => setDocModalOpen(true)}
+                onClick={() => {
+                  setModalError(null);
+                  setDocModalOpen(true);
+                }}
                 className="rounded border border-border-strong px-2.5 py-1 text-xs font-bold hover:bg-surface-subtle"
               >
                 + Registrar Documento
@@ -1229,6 +1268,7 @@ export function RegistrationGrowthView({
         subtitle={`Código externo: ${athlete.externalCode}`}
       >
         <form onSubmit={handleSaveAthlete} className="space-y-4">
+          {Boolean(modalError) && <ErrorAlertCard error={modalError} />}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label className="block text-xs font-bold text-text-secondary">Nome Completo</label>
@@ -1374,6 +1414,7 @@ export function RegistrationGrowthView({
         maxWidthClass="max-w-3xl"
       >
         <form onSubmit={handleSaveGrowth} className="space-y-4">
+          {Boolean(modalError) && <ErrorAlertCard error={modalError} />}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="block text-xs font-bold text-text-secondary">Tipo Registro</label>
@@ -1551,9 +1592,10 @@ export function RegistrationGrowthView({
         open={guardianModalOpen}
         onClose={() => setGuardianModalOpen(false)}
         title="Cadastrar Responsável Legal"
-        subtitle="CPF é cifrado via AES-256-GCM no servidor antes da persistência."
+        subtitle="CPF é protegido via hash HMAC/SHA-256 e cifragem AES-256-GCM no servidor."
       >
         <form onSubmit={handleCreateGuardian} className="space-y-4">
+          {Boolean(modalError) && <ErrorAlertCard error={modalError} />}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-bold text-text-secondary">
@@ -1634,6 +1676,7 @@ export function RegistrationGrowthView({
         title="Registrar Termo de Consentimento LGPD"
       >
         <form onSubmit={handleCreateLgpdConsent} className="space-y-4">
+          {Boolean(modalError) && <ErrorAlertCard error={modalError} />}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-bold text-text-secondary">Responsável *</label>
@@ -1725,6 +1768,7 @@ export function RegistrationGrowthView({
         title="Registrar Metadados de Documento / Laudo"
       >
         <form onSubmit={handleCreateDocument} className="space-y-4">
+          {Boolean(modalError) && <ErrorAlertCard error={modalError} />}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-bold text-text-secondary">Tipo</label>

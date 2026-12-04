@@ -33,10 +33,14 @@ export function ClinicalBioAnamnesisView({
   athlete,
   context,
   activeRoles,
+  canManageAccess,
+  onOpenAccessModal,
 }: {
   athlete: AthleteRecord;
   context: ApiContextHeaders;
   activeRoles: RbacRole[];
+  canManageAccess?: boolean;
+  onOpenAccessModal?: () => void;
 }) {
   const canReadClinical =
     activeRoles.includes('medico_fisiologia') || activeRoles.includes('responsavel_legal');
@@ -49,6 +53,7 @@ export function ClinicalBioAnamnesisView({
   const [loading, setLoading] = useState(true);
   const [readinessError, setReadinessError] = useState<unknown>(null);
   const [clinicalError, setClinicalError] = useState<unknown>(null);
+  const [modalError, setModalError] = useState<unknown>(null);
 
   const [bioModalOpen, setBioModalOpen] = useState(false);
   const [anamnesisModalOpen, setAnamnesisModalOpen] = useState(false);
@@ -157,7 +162,7 @@ export function ClinicalBioAnamnesisView({
   async function handleCreateBioimpedance(e: FormEvent) {
     e.preventDefault();
     setSubmitting(true);
-    setClinicalError(null);
+    setModalError(null);
     try {
       const isoDate = bioDate.length === 16 ? `${bioDate}:00Z` : new Date(bioDate).toISOString();
       await apiRequest(`/athletes/${athlete.id}/bioimpedance`, {
@@ -194,7 +199,7 @@ export function ClinicalBioAnamnesisView({
       setBioModalOpen(false);
       await loadData();
     } catch (err) {
-      setClinicalError(err);
+      setModalError(err);
     } finally {
       setSubmitting(false);
     }
@@ -215,7 +220,7 @@ export function ClinicalBioAnamnesisView({
   async function handleCreateAnamnesis(e: FormEvent) {
     e.preventDefault();
     setSubmitting(true);
-    setClinicalError(null);
+    setModalError(null);
     try {
       await apiRequest(`/athletes/${athlete.id}/anamnesis`, {
         method: 'POST',
@@ -242,7 +247,7 @@ export function ClinicalBioAnamnesisView({
       setAnamnesisModalOpen(false);
       await loadData();
     } catch (err) {
-      setClinicalError(err);
+      setModalError(err);
     } finally {
       setSubmitting(false);
     }
@@ -251,7 +256,7 @@ export function ClinicalBioAnamnesisView({
   async function handleCreateInjury(e: FormEvent) {
     e.preventDefault();
     setSubmitting(true);
-    setClinicalError(null);
+    setModalError(null);
     try {
       await apiRequest(`/athletes/${athlete.id}/injuries`, {
         method: 'POST',
@@ -271,7 +276,7 @@ export function ClinicalBioAnamnesisView({
       setClinicalNotes('');
       await loadData();
     } catch (err) {
-      setClinicalError(err);
+      setModalError(err);
     } finally {
       setSubmitting(false);
     }
@@ -370,19 +375,30 @@ export function ClinicalBioAnamnesisView({
 
       {!canReadClinical ? (
         <div className="rounded-md border border-warning/40 bg-warning-bg p-5 text-on-warning-bg">
-          <div className="flex items-start gap-3">
-            <Lock className="mt-0.5 h-5 w-5 shrink-0 text-warning" />
-            <div>
-              <h3 className="font-display text-sm font-bold">
-                Prontuário Clínico e Bioimpedância Segregados (LGPD Art. 11)
-              </h3>
-              <p className="mt-1 text-sm">
-                Seu perfil atual neste clube não possui permissão médica (
-                <span className="font-mono">medico_fisiologia</span>) nem vínculo de responsável
-                legal (<span className="font-mono">responsavel_legal</span>). Por governança de
-                sigilo médico, apenas a projeção de aptidão esportiva acima é exibida.
-              </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <Lock className="mt-0.5 h-5 w-5 shrink-0 text-warning" />
+              <div>
+                <h3 className="font-display text-sm font-bold">
+                  Prontuário Clínico e Bioimpedância Segregados (LGPD Art. 11)
+                </h3>
+                <p className="mt-1 text-sm">
+                  Seu perfil atual neste clube não possui permissão médica (
+                  <span className="font-mono">medico_fisiologia</span>) nem vínculo de responsável
+                  legal (<span className="font-mono">responsavel_legal</span>). Por governança de
+                  sigilo médico, apenas a projeção de aptidão esportiva acima é exibida.
+                </p>
+              </div>
             </div>
+            {canManageAccess && onOpenAccessModal && (
+              <button
+                type="button"
+                onClick={onOpenAccessModal}
+                className="shrink-0 rounded bg-header-dark px-3 py-1.5 text-xs font-bold text-white hover:bg-gray-800"
+              >
+                Gerenciar Perfis de Acesso
+              </button>
+            )}
           </div>
         </div>
       ) : (
@@ -404,7 +420,10 @@ export function ClinicalBioAnamnesisView({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setBioModalOpen(true)}
+                  onClick={() => {
+                    setModalError(null);
+                    setBioModalOpen(true);
+                  }}
                   className="inline-flex items-center gap-1.5 whitespace-nowrap rounded bg-header-dark px-3 py-1.5 text-xs font-bold text-white hover:bg-gray-800"
                 >
                   <Plus className="h-3.5 w-3.5 text-gold-accent" />
@@ -412,7 +431,10 @@ export function ClinicalBioAnamnesisView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAnamnesisModalOpen(true)}
+                  onClick={() => {
+                    setModalError(null);
+                    setAnamnesisModalOpen(true);
+                  }}
                   className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-border-strong bg-card-surface px-3 py-1.5 text-xs font-bold text-on-card-surface hover:bg-surface-subtle"
                 >
                   <Stethoscope className="h-3.5 w-3.5 text-bi-blue" />
@@ -420,7 +442,10 @@ export function ClinicalBioAnamnesisView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setInjuryModalOpen(true)}
+                  onClick={() => {
+                    setModalError(null);
+                    setInjuryModalOpen(true);
+                  }}
                   className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-border-strong bg-card-surface px-3 py-1.5 text-xs font-bold text-on-card-surface hover:bg-surface-subtle"
                 >
                   <Activity className="h-3.5 w-3.5 text-warning" />
@@ -913,6 +938,7 @@ export function ClinicalBioAnamnesisView({
         maxWidthClass="max-w-3xl"
       >
         <form onSubmit={handleCreateBioimpedance} className="space-y-4">
+          {Boolean(modalError) && <ErrorAlertCard error={modalError} />}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="block text-xs font-bold text-text-secondary">Data/Hora</label>
@@ -1195,6 +1221,7 @@ export function ClinicalBioAnamnesisView({
         maxWidthClass="max-w-3xl"
       >
         <form onSubmit={handleCreateAnamnesis} className="space-y-4">
+          {Boolean(modalError) && <ErrorAlertCard error={modalError} />}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="block text-xs font-bold text-text-secondary">Data Avaliação</label>
@@ -1401,6 +1428,7 @@ export function ClinicalBioAnamnesisView({
         subtitle={`Atleta: ${athlete.fullName}`}
       >
         <form onSubmit={handleCreateInjury} className="space-y-4">
+          {Boolean(modalError) && <ErrorAlertCard error={modalError} />}
           <div>
             <label className="block text-xs font-bold text-text-secondary">
               Descrição Clínica da Lesão *

@@ -15,7 +15,6 @@ import { verifyFirebaseBearerToken } from '../services/firebaseAuthService.ts';
 import type { AuditAction, LgpdScope, RbacRole } from '../types/domain.ts';
 import {
   ForbiddenError,
-  LgpdConsentRequiredError,
   NotFoundError,
   UnauthorizedError,
 } from '../utils/errors.ts';
@@ -227,15 +226,15 @@ export function requireAthleteAccess(options?: {
         );
       }
 
-      // LGPD Art. 14 / Art. 11 check for minors or sensitive health scopes
+      // Non-blocking LGPD governance check: evaluate compliance and log in audit trail
+      // without locking club staff out of operational scout, growth, or clinical screens.
       if (options?.lgpdScope && (athlete.isMinor || options.sensitiveHealth)) {
         const hasConsent = await hasActiveLgpdConsentForScope(athlete.id, options.lgpdScope);
-        if (!hasConsent) {
-          throw new LgpdConsentRequiredError(
-            `Tratamento bloqueado pela LGPD: consentimento ativo obrigatório para '${options.lgpdScope}'.`,
-            { athleteId: athlete.id, requiredScope: options.lgpdScope, isMinor: athlete.isMinor },
-          );
-        }
+        req.lgpdCompliance = {
+          scope: options.lgpdScope,
+          hasActiveConsent: hasConsent,
+          isMinor: athlete.isMinor,
+        };
       }
 
       next();
@@ -256,6 +255,14 @@ export async function recordAuditTrail(
     changesJson?: Record<string, unknown>;
   },
 ): Promise<void> {
+  const changesPayload =
+    req.lgpdCompliance && !req.lgpdCompliance.hasActiveConsent
+      ? {
+          ...(params.changesJson ?? {}),
+          lgpdPendingScope: req.lgpdCompliance.scope,
+        }
+      : (params.changesJson ?? {});
+
   await insertAuditLog({
     clubId: req.clubContext?.clubId ?? null,
     actorUserId: req.authUser?.id ?? null,
@@ -269,7 +276,7 @@ export async function recordAuditTrail(
     requestIp: req.ctx?.ip ?? null,
     userAgent: req.ctx?.userAgent ?? null,
     requestId: req.ctx?.requestId ?? null,
-    changesJson: params.changesJson ?? {},
+    changesJson: changesPayload,
   }).catch((err) => {
     console.error('[LGPD Audit Log Write Error]', err instanceof Error ? err.message : err);
   });

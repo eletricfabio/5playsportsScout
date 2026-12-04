@@ -198,6 +198,29 @@ export interface ClubInvitationRecord {
   createdAt: string;
 }
 
+export interface EmailDeliveryResult {
+  sent: boolean;
+  provider: 'resend' | 'manual_link';
+  reason?: string;
+  inviteUrl: string;
+  mailtoUrl: string;
+}
+
+export interface ClubMembershipRecord {
+  id: string;
+  userId: string;
+  userEmail: string;
+  userFullName: string;
+  clubId: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  role: RbacRole;
+  isActive: boolean;
+  grantedByUserId: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
 export interface AthleteRecord {
   id: string;
   clubId: string;

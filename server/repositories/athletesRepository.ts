@@ -407,7 +407,7 @@ export async function listGuardiansByAthlete(athleteId: string): Promise<Guardia
     `
     SELECT
       id, athlete_id, user_id, full_name, relationship,
-      (cpf_encrypted IS NOT NULL) AS has_cpf,
+      (cpf_encrypted IS NOT NULL OR cpf_hmac_hash IS NOT NULL) AS has_cpf,
       email::TEXT, phone, is_primary_legal_guardian, created_at, updated_at
     FROM public.athlete_guardians
     WHERE athlete_id = $1
@@ -463,7 +463,7 @@ export async function createGuardian(input: {
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
     RETURNING
       id, athlete_id, user_id, full_name, relationship,
-      (cpf_encrypted IS NOT NULL) AS has_cpf,
+      (cpf_encrypted IS NOT NULL OR cpf_hmac_hash IS NOT NULL) AS has_cpf,
       email::TEXT, phone, is_primary_legal_guardian, created_at, updated_at
     `,
     [
