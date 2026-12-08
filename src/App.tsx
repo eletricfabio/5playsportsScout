@@ -7,6 +7,7 @@ import {
   Camera,
   GitCompareArrows,
   LogOut,
+  Palette,
   Plus,
   Ruler,
   Search,
@@ -28,7 +29,9 @@ import { RegistrationGrowthView } from './components/RegistrationGrowthView';
 import { AthleteAvatar, ClubLogoBadge } from './components/ScoutVisualPrimitives';
 import { SquadOverviewView } from './components/SquadOverviewView';
 import { EmptyStateCard, ErrorAlertCard, LoadingCardGrid } from './components/StateFeedback';
+import { ThemeCustomizerModal } from './components/ThemeCustomizerModal';
 import { AuthSessionProvider, useAuthSession } from './contexts/AuthSessionContext';
+import { ThemeProvider } from './contexts/ThemeContext';
 import { apiRequest } from './lib/apiClient';
 import {
   formatCategoryOptionLabel,
@@ -70,7 +73,9 @@ const NAV_TABS: Array<{ id: ModuleTab; label: string; icon: typeof BarChart3 }> 
 export default function App() {
   return (
     <AuthSessionProvider>
-      <AppWorkspace />
+      <ThemeProvider>
+        <AppWorkspace />
+      </ThemeProvider>
     </AuthSessionProvider>
   );
 }
@@ -126,11 +131,12 @@ function AppWorkspace() {
   const [aBondType, setABondType] = useState('Formação Base');
   const [aPhotoDataUrl, setAPhotoDataUrl] = useState<string | null>(null);
 
-  // Club Access & Club Logo Modals
+  // Club Access, Club Logo & Theme Modals
   const [accessModalOpen, setAccessModalOpen] = useState(false);
   const [clubLogoModalOpen, setClubLogoModalOpen] = useState(false);
   const [clubLogoSaving, setClubLogoSaving] = useState(false);
   const [clubLogoError, setClubLogoError] = useState<unknown>(null);
+  const [themeModalOpen, setThemeModalOpen] = useState(false);
 
   useEffect(() => {
     if (!workspaceEntered || !selectedClubId) {
@@ -139,6 +145,7 @@ function AppWorkspace() {
       setCompareIds({ a: null, b: null });
       setAccessModalOpen(false);
       setClubLogoModalOpen(false);
+      setThemeModalOpen(false);
     }
   }, [workspaceEntered, selectedClubId]);
 
@@ -293,7 +300,7 @@ function AppWorkspace() {
   return (
     <div className="min-h-screen bg-canvas-bg text-on-canvas-bg">
       {/* Power BI Executive Header */}
-      <header className="border-b-4 border-gold-accent bg-header-dark text-on-header-dark">
+      <header className="border-b-4 border-header-accent bg-header-bg text-on-header-bg">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           {/* Zona 1: Identidade + Clube */}
           <div className="flex items-center gap-3 shrink-0">
@@ -316,7 +323,7 @@ function AppWorkspace() {
                 5Play Sports Scout
               </h1>
               <div className="flex items-center gap-1.5">
-                <p className="text-[11px] text-gray-300 whitespace-nowrap">
+                <p className="text-[11px] text-header-muted whitespace-nowrap">
                   {activeClub ? `${activeClub.shortCode} · ${activeClub.name}` : 'Clube'}
                 </p>
                 {canManageAccess && activeClub && (
@@ -327,7 +334,7 @@ function AppWorkspace() {
                       setClubLogoModalOpen(true);
                     }}
                     title="Personalizar logotipo/escudo do clube"
-                    className="inline-flex items-center gap-1 rounded border border-white/20 px-1.5 py-0.5 text-[10px] font-bold text-gold-accent hover:bg-white/10"
+                    className="inline-flex items-center gap-1 rounded border border-header-border px-1.5 py-0.5 text-[10px] font-bold text-header-accent hover:bg-header-hover"
                   >
                     <Camera className="h-2.5 w-2.5" />
                     Logo
@@ -352,8 +359,8 @@ function AppWorkspace() {
                   onClick={() => setActiveTab(tab.id)}
                   className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-3 py-1.5 text-xs font-bold transition ${
                     isActive
-                      ? 'bg-gold-accent text-on-gold-accent'
-                      : 'text-gray-200 hover:bg-white/10 hover:text-white'
+                      ? 'bg-header-accent text-on-header-accent'
+                      : 'text-on-header-bg/85 hover:bg-header-hover hover:text-on-header-bg'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -363,31 +370,40 @@ function AppWorkspace() {
             })}
           </nav>
 
-          {/* Zona 3: Acessos, Troca de Clube & Sessão */}
+          {/* Zona 3: Acessos, Cores, Troca de Clube & Sessão */}
           <div className="flex items-center gap-2 shrink-0">
             {canManageAccess && (
               <button
                 type="button"
                 onClick={() => setAccessModalOpen(true)}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-white/20 px-2.5 py-1.5 text-xs font-bold text-gray-200 hover:bg-white/10"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-header-border px-2.5 py-1.5 text-xs font-bold text-on-header-bg hover:bg-header-hover"
               >
-                <UserPlus className="h-3.5 w-3.5 text-gold-accent" />
+                <UserPlus className="h-3.5 w-3.5 text-header-accent" />
                 Liberar Acessos
               </button>
             )}
             <button
               type="button"
-              onClick={exitWorkspace}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-white/20 px-2.5 py-1.5 text-xs font-bold text-gray-200 hover:bg-white/10"
+              onClick={() => setThemeModalOpen(true)}
+              title="Personalizar cores do layout"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-header-border px-2.5 py-1.5 text-xs font-bold text-on-header-bg hover:bg-header-hover"
             >
-              <Building2 className="h-3.5 w-3.5 text-gold-accent" />
+              <Palette className="h-3.5 w-3.5 text-header-accent" />
+              Cores
+            </button>
+            <button
+              type="button"
+              onClick={exitWorkspace}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-header-border px-2.5 py-1.5 text-xs font-bold text-on-header-bg hover:bg-header-hover"
+            >
+              <Building2 className="h-3.5 w-3.5 text-header-accent" />
               Trocar Clube
             </button>
             <button
               type="button"
               onClick={() => void logout()}
               title={`Encerrar sessão (${authUser?.email || firebaseUser.email})`}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-white/20 px-2.5 py-1.5 text-xs font-bold text-gray-200 hover:bg-white/10"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-header-border px-2.5 py-1.5 text-xs font-bold text-on-header-bg hover:bg-header-hover"
             >
               <LogOut className="h-3.5 w-3.5" />
               Sair
@@ -884,6 +900,11 @@ function AppWorkspace() {
         categories={categories}
         currentUserId={authUser?.id}
         onCurrentUserRolesChanged={syncSession}
+      />
+
+      <ThemeCustomizerModal
+        open={themeModalOpen}
+        onClose={() => setThemeModalOpen(false)}
       />
     </div>
   );

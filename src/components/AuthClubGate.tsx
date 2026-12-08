@@ -8,6 +8,7 @@ import {
   KeyRound,
   LogOut,
   MailCheck,
+  Palette,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -25,6 +26,7 @@ import { prepareCompressedImageUpload } from '../lib/imageUpload';
 import type { ClubSummary } from '../types/api';
 import { ClubLogoBadge } from './ScoutVisualPrimitives';
 import { ErrorAlertCard } from './StateFeedback';
+import { ThemeCustomizerModal } from './ThemeCustomizerModal';
 
 type AuthFormMode = 'login' | 'register' | 'reset';
 
@@ -78,6 +80,7 @@ export function AuthClubGate() {
   const [sendingVerification, setSendingVerification] = useState(false);
   const [checkingVerification, setCheckingVerification] = useState(false);
   const [verificationStatusNotice, setVerificationStatusNotice] = useState<string | null>(null);
+  const [themeModalOpen, setThemeModalOpen] = useState(false);
 
   const isAuthenticating = submittingMethod !== null;
 
@@ -245,8 +248,8 @@ export function AuthClubGate() {
 
   return (
     <div className="min-h-screen bg-canvas-bg">
-      <header className="border-b-4 border-gold-accent bg-header-dark text-on-header-dark">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
+      <header className="border-b-4 border-header-accent bg-header-bg text-on-header-bg">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
             <img
               src="/assets/aistudio/logo_insta_perfil_br_308c75.png_acbb1053.png"
@@ -257,21 +260,32 @@ export function AuthClubGate() {
               <h1 className="font-display text-base font-bold tracking-tight">
                 5Play Sports Scout
               </h1>
-              <p className="text-xs text-gray-300">
+              <p className="text-xs text-header-muted">
                 Plataforma Integrada de Performance, Maturação &amp; Medicina Esportiva
               </p>
             </div>
           </div>
 
           {firebaseUser && (
-            <button
-              type="button"
-              onClick={() => void logout()}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-white/20 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/10"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              Sair ({firebaseUser.email})
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setThemeModalOpen(true)}
+                title="Personalizar cores do layout"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-header-border px-3 py-1.5 text-xs font-bold text-on-header-bg hover:bg-header-hover"
+              >
+                <Palette className="h-3.5 w-3.5 text-header-accent" />
+                Personalizar Cores
+              </button>
+              <button
+                type="button"
+                onClick={() => void logout()}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-header-border px-3 py-1.5 text-xs font-bold text-on-header-bg hover:bg-header-hover"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Sair ({firebaseUser.email})
+              </button>
+            </div>
           )}
         </div>
       </header>
@@ -760,7 +774,7 @@ export function AuthClubGate() {
                       <button
                         type="submit"
                         disabled={creatingClub}
-                        className="inline-flex w-full items-center justify-center gap-2 rounded bg-header-dark px-4 py-2 text-xs font-bold text-white hover:bg-gray-800 disabled:opacity-60"
+                        className="inline-flex w-full items-center justify-center gap-2 rounded bg-header-dark px-4 py-2 text-xs font-bold text-white hover:opacity-90 disabled:opacity-60"
                       >
                         {creatingClub ? 'Criando clube...' : 'Criar Clube e Assumir Diretoria'}
                       </button>
@@ -861,7 +875,7 @@ export function AuthClubGate() {
                     type="button"
                     disabled={!selectedClubId}
                     onClick={enterWorkspace}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded bg-header-dark px-4 py-2.5 text-sm font-bold text-on-header-dark hover:bg-gray-800 disabled:opacity-50"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded bg-header-dark px-4 py-2.5 text-sm font-bold text-on-header-dark hover:opacity-90 disabled:opacity-50"
                   >
                     Acessar Painel Power BI
                     <ChevronRight className="h-4 w-4 text-gold-accent" />
@@ -872,6 +886,11 @@ export function AuthClubGate() {
           )}
         </section>
       </main>
+
+      <ThemeCustomizerModal
+        open={themeModalOpen}
+        onClose={() => setThemeModalOpen(false)}
+      />
     </div>
   );
 }

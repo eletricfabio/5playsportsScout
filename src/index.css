@@ -1,6 +1,13 @@
 @import "tailwindcss";
 
 @theme {
+  --color-header-bg: #111827;
+  --color-on-header-bg: #FFFFFF;
+  --color-header-muted: #D1D5DB;
+  --color-header-border: rgba(255, 255, 255, 0.2);
+  --color-header-hover: rgba(255, 255, 255, 0.1);
+  --color-header-accent: #F2C811;
+  --color-on-header-accent: #111827;
   --color-header-dark: #111827;
   --color-on-header-dark: #FFFFFF;
   --color-gold-accent: #F2C811;
