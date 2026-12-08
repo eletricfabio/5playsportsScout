@@ -210,6 +210,7 @@ export async function getScheduleOverview(params: {
   clubId: string;
   fromDate: string;
   toDate: string;
+  referenceDate?: string;
   scopedCategoryIds: string[];
   guardianUserId?: string;
   eventType?: ScheduleEventType;
@@ -323,14 +324,20 @@ export async function getScheduleOverview(params: {
   const avgAttendancePct =
     expectedSum > 0 ? Math.round((confirmedSum / expectedSum) * 100) : null;
 
-  // Next official match (earliest upcoming 'jogo' >= today)
+  const refDateExpr = params.referenceDate
+    ? '$2::DATE'
+    : "(NOW() AT TIME ZONE 'America/Sao_Paulo')::DATE";
+
+  // Next official match (earliest upcoming 'jogo' >= referenceDate or within selected week)
+  const nextMatchParams: unknown[] = params.referenceDate
+    ? [params.clubId, params.referenceDate]
+    : [params.clubId];
   const nextMatchConditions: string[] = [
     'e.club_id = $1',
     "e.event_type = 'jogo'",
-    'e.event_date >= CURRENT_DATE',
+    `e.event_date >= ${refDateExpr}`,
     "e.status NOT IN ('cancelado', 'concluido')",
   ];
-  const nextMatchParams: unknown[] = [params.clubId];
   if (params.scopedCategoryIds.length > 0) {
     nextMatchParams.push(params.scopedCategoryIds);
     nextMatchConditions.push(`(e.category_id = ANY($${nextMatchParams.length}::UUID[]) OR e.category_id IS NULL)`);
@@ -417,14 +424,19 @@ export async function getScheduleOverview(params: {
     };
   }
 
-  // Upcoming scheduled evaluations (from club_schedule_events)
+  // Pending / upcoming scheduled evaluations (upcoming from referenceDate OR pending in selected week)
+  const evalParams: unknown[] = params.referenceDate
+    ? [params.clubId, params.fromDate, params.toDate, params.referenceDate]
+    : [params.clubId, params.fromDate, params.toDate];
+  const evalRefExpr = params.referenceDate
+    ? '$4::DATE'
+    : "(NOW() AT TIME ZONE 'America/Sao_Paulo')::DATE";
   const evalConds: string[] = [
     'e.club_id = $1',
     "e.event_type = 'avaliacao'",
-    'e.event_date >= CURRENT_DATE',
+    `(e.event_date >= ${evalRefExpr} OR (e.event_date >= $2::DATE AND e.event_date <= $3::DATE))`,
     "e.status NOT IN ('cancelado', 'concluido')",
   ];
-  const evalParams: unknown[] = [params.clubId];
   if (params.scopedCategoryIds.length > 0) {
     evalParams.push(params.scopedCategoryIds);
     evalConds.push(`(e.category_id = ANY($${evalParams.length}::UUID[]) OR e.category_id IS NULL)`);

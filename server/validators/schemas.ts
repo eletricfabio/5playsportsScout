@@ -827,6 +827,7 @@ const timeHhMmSchema = z
 export const scheduleOverviewQuerySchema = z.object({
   fromDate: dateOnlySchema,
   toDate: dateOnlySchema,
+  referenceDate: dateOnlySchema.optional(),
   eventType: z.enum(SCHEDULE_EVENT_TYPES).optional(),
   categoryId: z.string().uuid().optional(),
 });

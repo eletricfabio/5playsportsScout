@@ -34,6 +34,7 @@ export async function getScheduleOverviewHandler(
     const q = req.query as {
       fromDate: string;
       toDate: string;
+      referenceDate?: string;
       eventType?: ScheduleEventType;
       categoryId?: string;
     };
@@ -60,6 +61,7 @@ export async function getScheduleOverviewHandler(
       clubId: clubCtx.clubId,
       fromDate: q.fromDate,
       toDate: q.toDate,
+      referenceDate: q.referenceDate,
       scopedCategoryIds: clubCtx.scopedCategoryIds,
       guardianUserId: isOnlyGuardian ? user.id : undefined,
       eventType: q.eventType,

@@ -206,6 +206,7 @@ export function ScheduleAgendaView({
         query: {
           fromDate: weekStartIso,
           toDate: weekEndIso,
+          referenceDate: todayIso,
           eventType: typeFilter === 'all' ? undefined : typeFilter,
           categoryId: categoryFilter === 'all' ? undefined : categoryFilter,
         },
@@ -216,7 +217,7 @@ export function ScheduleAgendaView({
     } finally {
       setLoading(false);
     }
-  }, [context, weekStartIso, weekEndIso, typeFilter, categoryFilter]);
+  }, [context, weekStartIso, weekEndIso, todayIso, typeFilter, categoryFilter]);
 
   useEffect(() => {
     void loadSchedule();

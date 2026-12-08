@@ -183533,6 +183533,7 @@ var timeHhMmSchema = external_exports.string().trim().regex(/^([01]\d|2[0-3]):[0
 var scheduleOverviewQuerySchema = external_exports.object({
   fromDate: dateOnlySchema,
   toDate: dateOnlySchema,
+  referenceDate: dateOnlySchema.optional(),
   eventType: external_exports.enum(SCHEDULE_EVENT_TYPES).optional(),
   categoryId: external_exports.string().uuid().optional()
 });
@@ -186829,13 +186830,14 @@ async function getScheduleOverview(params) {
   const confirmedSum = Number(kpiRow?.confirmed_sum ?? 0);
   const expectedSum = Number(kpiRow?.expected_sum ?? 0);
   const avgAttendancePct = expectedSum > 0 ? Math.round(confirmedSum / expectedSum * 100) : null;
+  const refDateExpr = params.referenceDate ? "$2::DATE" : "(NOW() AT TIME ZONE 'America/Sao_Paulo')::DATE";
+  const nextMatchParams = params.referenceDate ? [params.clubId, params.referenceDate] : [params.clubId];
   const nextMatchConditions = [
     "e.club_id = $1",
     "e.event_type = 'jogo'",
-    "e.event_date >= CURRENT_DATE",
+    `e.event_date >= ${refDateExpr}`,
     "e.status NOT IN ('cancelado', 'concluido')"
   ];
-  const nextMatchParams = [params.clubId];
   if (params.scopedCategoryIds.length > 0) {
     nextMatchParams.push(params.scopedCategoryIds);
     nextMatchConditions.push(`(e.category_id = ANY($${nextMatchParams.length}::UUID[]) OR e.category_id IS NULL)`);
@@ -186909,13 +186911,14 @@ async function getScheduleOverview(params) {
       }))
     };
   }
+  const evalParams = params.referenceDate ? [params.clubId, params.fromDate, params.toDate, params.referenceDate] : [params.clubId, params.fromDate, params.toDate];
+  const evalRefExpr = params.referenceDate ? "$4::DATE" : "(NOW() AT TIME ZONE 'America/Sao_Paulo')::DATE";
   const evalConds = [
     "e.club_id = $1",
     "e.event_type = 'avaliacao'",
-    "e.event_date >= CURRENT_DATE",
+    `(e.event_date >= ${evalRefExpr} OR (e.event_date >= $2::DATE AND e.event_date <= $3::DATE))`,
     "e.status NOT IN ('cancelado', 'concluido')"
   ];
-  const evalParams = [params.clubId];
   if (params.scopedCategoryIds.length > 0) {
     evalParams.push(params.scopedCategoryIds);
     evalConds.push(`(e.category_id = ANY($${evalParams.length}::UUID[]) OR e.category_id IS NULL)`);
@@ -187138,6 +187141,7 @@ async function getScheduleOverviewHandler(req, res, next) {
       clubId: clubCtx.clubId,
       fromDate: q.fromDate,
       toDate: q.toDate,
+      referenceDate: q.referenceDate,
       scopedCategoryIds: clubCtx.scopedCategoryIds,
       guardianUserId: isOnlyGuardian ? user.id : void 0,
       eventType: q.eventType,
