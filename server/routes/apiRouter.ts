@@ -32,6 +32,7 @@ import {
   listAnamnesisHandler,
   listBioimpedanceHandler,
   listInjuriesHandler,
+  updateBioimpedanceHandler,
   updateInjuryHandler,
 } from '../controllers/clinicalController.ts';
 import {
@@ -49,6 +50,7 @@ import {
   createFinishingEventHandler,
   createGrowthHandler,
   deleteFinishingEventHandler,
+  deleteGrowthHandler,
   deleteMatchHandler,
   getAthleteScoutMetricsHandler,
   getMatchDetailHandler,
@@ -124,6 +126,7 @@ import {
   scoutMetricsQuerySchema,
   squadOverviewQuerySchema,
   updateAthleteSchema,
+  updateBioimpedanceSchema,
   updateCareerSpellSchema,
   updateGrowthSchema,
   updateInjurySchema,
@@ -577,6 +580,14 @@ apiRouter.patch(
   updateGrowthHandler,
 );
 
+apiRouter.delete(
+  '/athletes/:athleteId/growth/:assessmentId',
+  requireRoles('coordenador_tecnico', 'diretor', 'medico_fisiologia', 'scout_analista'),
+  validateRequest({ params: athleteChildIdParamSchema('assessmentId') }),
+  requireAthleteAccess({ lgpdScope: 'scope_biometrics_growth' }),
+  deleteGrowthHandler,
+);
+
 // --- Non-Clinical Readiness Projection (Coaching Staff + Medical + Guardian) ---
 apiRouter.get(
   '/athletes/:athleteId/readiness',
@@ -600,6 +611,17 @@ apiRouter.post(
   validateRequest({ params: athleteIdParamSchema, body: createBioimpedanceSchema }),
   requireAthleteAccess({ lgpdScope: 'scope_biometrics_growth', sensitiveHealth: true }),
   createBioimpedanceHandler,
+);
+
+apiRouter.patch(
+  '/athletes/:athleteId/bioimpedance/:bioId',
+  requireRoles('medico_fisiologia'),
+  validateRequest({
+    params: athleteChildIdParamSchema('bioId'),
+    body: updateBioimpedanceSchema,
+  }),
+  requireAthleteAccess({ lgpdScope: 'scope_biometrics_growth', sensitiveHealth: true }),
+  updateBioimpedanceHandler,
 );
 
 apiRouter.delete(

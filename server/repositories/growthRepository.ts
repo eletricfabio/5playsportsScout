@@ -344,3 +344,15 @@ export async function updateGrowthAssessment(
   );
   return (res.rowCount ?? 0) > 0;
 }
+
+export async function deleteGrowthAssessment(
+  assessmentId: string,
+  athleteId: string,
+  clubId: string,
+): Promise<boolean> {
+  const res = await dbQuery(
+    `DELETE FROM public.growth_assessments WHERE id = $1 AND athlete_id = $2 AND club_id = $3`,
+    [assessmentId, athleteId, clubId],
+  );
+  return (res.rowCount ?? 0) > 0;
+}

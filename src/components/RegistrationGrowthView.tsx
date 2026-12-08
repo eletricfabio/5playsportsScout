@@ -108,6 +108,8 @@ export function RegistrationGrowthView({
   const [modalError, setModalError] = useState<unknown>(null);
   const [submitting, setSubmitting] = useState(false);
   const [photoUploading, setPhotoUploading] = useState(false);
+  const [confirmDeleteGrowthId, setConfirmDeleteGrowthId] = useState<string | null>(null);
+  const [deletingGrowthId, setDeletingGrowthId] = useState<string | null>(null);
 
   // Modals
   const [editAthleteOpen, setEditAthleteOpen] = useState(false);
@@ -255,6 +257,7 @@ export function RegistrationGrowthView({
 
   function openNewGrowthModal() {
     setModalError(null);
+    setConfirmDeleteGrowthId(null);
     setEditingGrowth(null);
     setGRecordType('consolidado');
     setGAssessedAt(new Date().toISOString().slice(0, 10));
@@ -274,6 +277,7 @@ export function RegistrationGrowthView({
 
   function openPatchGrowthModal(rec: GrowthAssessmentRecord) {
     setModalError(null);
+    setConfirmDeleteGrowthId(null);
     setEditingGrowth(rec);
     setGRecordType(rec.recordType);
     setGAssessedAt(rec.assessedAt ?? '');
@@ -413,6 +417,23 @@ export function RegistrationGrowthView({
       setModalError(err);
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleDeleteGrowth(assessmentId: string) {
+    setDeletingGrowthId(assessmentId);
+    setError(null);
+    try {
+      await apiRequest(`/athletes/${athlete.id}/growth/${assessmentId}`, {
+        method: 'DELETE',
+        context,
+      });
+      setConfirmDeleteGrowthId(null);
+      await loadData();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setDeletingGrowthId(null);
     }
   }
 
@@ -1089,13 +1110,45 @@ export function RegistrationGrowthView({
                     </td>
                     {canEditGrowth && (
                       <td className="px-3 py-2 text-right">
-                        <button
-                          type="button"
-                          onClick={() => openPatchGrowthModal(rec)}
-                          className="font-bold text-bi-blue hover:underline"
-                        >
-                          Editar
-                        </button>
+                        {confirmDeleteGrowthId === rec.id ? (
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              disabled={deletingGrowthId === rec.id}
+                              onClick={() => void handleDeleteGrowth(rec.id)}
+                              className="font-bold text-danger hover:underline disabled:opacity-50"
+                            >
+                              {deletingGrowthId === rec.id ? 'Excluindo...' : 'Confirmar'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deletingGrowthId === rec.id}
+                              onClick={() => setConfirmDeleteGrowthId(null)}
+                              className="text-text-muted hover:text-on-card-surface"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openPatchGrowthModal(rec)}
+                              className="font-bold text-bi-blue hover:underline"
+                            >
+                              Editar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteGrowthId(rec.id)}
+                              aria-label="Excluir registro de crescimento"
+                              title="Excluir registro"
+                              className="rounded p-1 text-text-muted hover:bg-danger-bg hover:text-danger"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )}
                       </td>
                     )}
                   </tr>

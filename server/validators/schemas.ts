@@ -697,6 +697,57 @@ export const createBioimpedanceSchema = z
     path: ['fatFreeMassKg'],
   });
 
+export const updateBioimpedanceSchema = z
+  .object({
+    assessedAt: isoDateTimeSchema.optional(),
+    equipmentName: z.string().trim().min(2).max(80).optional(),
+    fastingHours: z.number().int().min(0).max(24).nullable().optional(),
+    hydrationProtocol: z.string().trim().max(120).nullable().optional(),
+    weightKg: z.number().min(15).max(180).optional(),
+    bodyFatPct: z.number().min(2).max(65).optional(),
+    skeletalMuscleMassKg: z.number().positive().optional(),
+    fatFreeMassKg: z.number().positive().nullable().optional(),
+    totalBodyWaterLiters: z.number().positive().nullable().optional(),
+    totalBodyWaterPct: z.number().min(25).max(85).nullable().optional(),
+    segmentalSymmetryPct: z.number().min(0).max(100).nullable().optional(),
+    basalMetabolicRateKcal: z.number().int().positive().nullable().optional(),
+    notes: z.string().trim().max(1000).nullable().optional(),
+    segmental: z
+      .object({
+        midLeanKg: z.number().positive(),
+        mieLeanKg: z.number().positive(),
+        msdLeanKg: z.number().positive(),
+        mseLeanKg: z.number().positive(),
+        troncoLeanKg: z.number().positive(),
+        midFatPct: z.number().min(0).max(100).nullable().optional(),
+        mieFatPct: z.number().min(0).max(100).nullable().optional(),
+        msdFatPct: z.number().min(0).max(100).nullable().optional(),
+        mseFatPct: z.number().min(0).max(100).nullable().optional(),
+        troncoFatPct: z.number().min(0).max(100).nullable().optional(),
+      })
+      .optional(),
+  })
+  .refine(
+    (d) =>
+      d.weightKg == null ||
+      d.skeletalMuscleMassKg == null ||
+      d.skeletalMuscleMassKg <= d.weightKg,
+    {
+      message: 'Massa muscular esquelética não pode exceder o peso corporal.',
+      path: ['skeletalMuscleMassKg'],
+    },
+  )
+  .refine(
+    (d) =>
+      d.weightKg == null ||
+      d.fatFreeMassKg == null ||
+      d.fatFreeMassKg <= d.weightKg,
+    {
+      message: 'Massa livre de gordura não pode exceder o peso corporal.',
+      path: ['fatFreeMassKg'],
+    },
+  );
+
 // --- Anamnesis & Injuries ---
 
 export const createAnamnesisSchema = z.object({

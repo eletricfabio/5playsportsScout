@@ -180666,6 +180666,109 @@ async function insertBioimpedanceWithClient(input2, client) {
 async function createBioimpedanceWithSegmental(input2) {
   return withTransaction((client) => insertBioimpedanceWithClient(input2, client));
 }
+async function updateBioimpedanceWithSegmental(bioId, athleteId, clubId, patch) {
+  return withTransaction(async (client) => {
+    const existingRes = await dbQuery(
+      `
+      SELECT weight_kg::TEXT, skeletal_muscle_mass_kg::TEXT, fat_free_mass_kg::TEXT
+      FROM public.bioimpedance_assessments
+      WHERE id = $1 AND athlete_id = $2 AND club_id = $3
+      FOR UPDATE
+      `,
+      [bioId, athleteId, clubId],
+      client
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) {
+      return false;
+    }
+    const nextWeight = patch.weightKg !== void 0 ? patch.weightKg : Number(existing.weight_kg);
+    const nextMme = patch.skeletalMuscleMassKg !== void 0 ? patch.skeletalMuscleMassKg : Number(existing.skeletal_muscle_mass_kg);
+    const nextFfm = patch.fatFreeMassKg !== void 0 ? patch.fatFreeMassKg : existing.fat_free_mass_kg !== null ? Number(existing.fat_free_mass_kg) : null;
+    if (nextMme > nextWeight) {
+      throw new ValidationError("Massa muscular esquel\xE9tica n\xE3o pode exceder o peso corporal.", {
+        field: "skeletalMuscleMassKg"
+      });
+    }
+    if (nextFfm !== null && nextFfm > nextWeight) {
+      throw new ValidationError("Massa livre de gordura n\xE3o pode exceder o peso corporal.", {
+        field: "fatFreeMassKg"
+      });
+    }
+    const fieldMap = [
+      ["assessedAt", "assessed_at", "::TIMESTAMPTZ"],
+      ["equipmentName", "equipment_name"],
+      ["fastingHours", "fasting_hours"],
+      ["hydrationProtocol", "hydration_protocol"],
+      ["weightKg", "weight_kg"],
+      ["bodyFatPct", "body_fat_pct"],
+      ["skeletalMuscleMassKg", "skeletal_muscle_mass_kg"],
+      ["fatFreeMassKg", "fat_free_mass_kg"],
+      ["totalBodyWaterLiters", "total_body_water_liters"],
+      ["totalBodyWaterPct", "total_body_water_pct"],
+      ["segmentalSymmetryPct", "segmental_symmetry_pct"],
+      ["basalMetabolicRateKcal", "basal_metabolic_rate_kcal"],
+      ["notes", "notes"]
+    ];
+    const sets = [];
+    const params = [];
+    for (const [key, column, cast] of fieldMap) {
+      if (patch[key] !== void 0) {
+        params.push(patch[key]);
+        sets.push(`${column} = $${params.length}${cast ?? ""}`);
+      }
+    }
+    if (sets.length > 0) {
+      params.push(bioId, athleteId, clubId);
+      await dbQuery(
+        `
+        UPDATE public.bioimpedance_assessments
+        SET ${sets.join(", ")}
+        WHERE id = $${params.length - 2} AND athlete_id = $${params.length - 1} AND club_id = $${params.length}
+        `,
+        params,
+        client
+      );
+    }
+    if (patch.segmental) {
+      await dbQuery(
+        `
+        INSERT INTO public.bioimpedance_segmental (
+          bioimpedance_id, mid_lean_kg, mie_lean_kg, msd_lean_kg, mse_lean_kg, tronco_lean_kg,
+          mid_fat_pct, mie_fat_pct, msd_fat_pct, mse_fat_pct, tronco_fat_pct
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        ON CONFLICT (bioimpedance_id) DO UPDATE SET
+          mid_lean_kg = EXCLUDED.mid_lean_kg,
+          mie_lean_kg = EXCLUDED.mie_lean_kg,
+          msd_lean_kg = EXCLUDED.msd_lean_kg,
+          mse_lean_kg = EXCLUDED.mse_lean_kg,
+          tronco_lean_kg = EXCLUDED.tronco_lean_kg,
+          mid_fat_pct = EXCLUDED.mid_fat_pct,
+          mie_fat_pct = EXCLUDED.mie_fat_pct,
+          msd_fat_pct = EXCLUDED.msd_fat_pct,
+          mse_fat_pct = EXCLUDED.mse_fat_pct,
+          tronco_fat_pct = EXCLUDED.tronco_fat_pct
+        `,
+        [
+          bioId,
+          patch.segmental.midLeanKg,
+          patch.segmental.mieLeanKg,
+          patch.segmental.msdLeanKg,
+          patch.segmental.mseLeanKg,
+          patch.segmental.troncoLeanKg,
+          patch.segmental.midFatPct ?? null,
+          patch.segmental.mieFatPct ?? null,
+          patch.segmental.msdFatPct ?? null,
+          patch.segmental.mseFatPct ?? null,
+          patch.segmental.troncoFatPct ?? null
+        ],
+        client
+      );
+    }
+    return true;
+  });
+}
 async function deleteBioimpedance(bioId, athleteId, clubId) {
   const res = await dbQuery(
     `DELETE FROM public.bioimpedance_assessments WHERE id = $1 AND athlete_id = $2 AND club_id = $3`,
@@ -180710,6 +180813,30 @@ async function createBioimpedanceHandler(req, res, next) {
       sensitiveHealthAccess: true
     });
     res.status(201).json({ data: created });
+  } catch (err) {
+    next(err);
+  }
+}
+async function updateBioimpedanceHandler(req, res, next) {
+  try {
+    const ok = await updateBioimpedanceWithSegmental(
+      req.params.bioId,
+      req.params.athleteId,
+      req.clubContext.clubId,
+      req.body
+    );
+    if (!ok) {
+      throw new NotFoundError("Avalia\xE7\xE3o de bioimped\xE2ncia n\xE3o encontrada.");
+    }
+    await recordAuditTrail(req, {
+      action: "UPDATE",
+      resourceTable: "bioimpedance_assessments",
+      resourceId: req.params.bioId,
+      athleteId: req.params.athleteId,
+      sensitiveHealthAccess: true,
+      changesJson: { updatedFields: Object.keys(req.body) }
+    });
+    res.status(200).json({ data: { id: req.params.bioId, updated: true } });
   } catch (err) {
     next(err);
   }
@@ -181305,6 +181432,13 @@ async function updateGrowthAssessment(assessmentId, athleteId, clubId, patch) {
     WHERE id = $${params.length - 2} AND athlete_id = $${params.length - 1} AND club_id = $${params.length}
     `,
     params
+  );
+  return (res.rowCount ?? 0) > 0;
+}
+async function deleteGrowthAssessment(assessmentId, athleteId, clubId) {
+  const res = await dbQuery(
+    `DELETE FROM public.growth_assessments WHERE id = $1 AND athlete_id = $2 AND club_id = $3`,
+    [assessmentId, athleteId, clubId]
   );
   return (res.rowCount ?? 0) > 0;
 }
@@ -183295,6 +183429,45 @@ var createBioimpedanceSchema = external_exports.object({
   message: "Massa livre de gordura n\xE3o pode exceder o peso corporal.",
   path: ["fatFreeMassKg"]
 });
+var updateBioimpedanceSchema = external_exports.object({
+  assessedAt: isoDateTimeSchema.optional(),
+  equipmentName: external_exports.string().trim().min(2).max(80).optional(),
+  fastingHours: external_exports.number().int().min(0).max(24).nullable().optional(),
+  hydrationProtocol: external_exports.string().trim().max(120).nullable().optional(),
+  weightKg: external_exports.number().min(15).max(180).optional(),
+  bodyFatPct: external_exports.number().min(2).max(65).optional(),
+  skeletalMuscleMassKg: external_exports.number().positive().optional(),
+  fatFreeMassKg: external_exports.number().positive().nullable().optional(),
+  totalBodyWaterLiters: external_exports.number().positive().nullable().optional(),
+  totalBodyWaterPct: external_exports.number().min(25).max(85).nullable().optional(),
+  segmentalSymmetryPct: external_exports.number().min(0).max(100).nullable().optional(),
+  basalMetabolicRateKcal: external_exports.number().int().positive().nullable().optional(),
+  notes: external_exports.string().trim().max(1e3).nullable().optional(),
+  segmental: external_exports.object({
+    midLeanKg: external_exports.number().positive(),
+    mieLeanKg: external_exports.number().positive(),
+    msdLeanKg: external_exports.number().positive(),
+    mseLeanKg: external_exports.number().positive(),
+    troncoLeanKg: external_exports.number().positive(),
+    midFatPct: external_exports.number().min(0).max(100).nullable().optional(),
+    mieFatPct: external_exports.number().min(0).max(100).nullable().optional(),
+    msdFatPct: external_exports.number().min(0).max(100).nullable().optional(),
+    mseFatPct: external_exports.number().min(0).max(100).nullable().optional(),
+    troncoFatPct: external_exports.number().min(0).max(100).nullable().optional()
+  }).optional()
+}).refine(
+  (d) => d.weightKg == null || d.skeletalMuscleMassKg == null || d.skeletalMuscleMassKg <= d.weightKg,
+  {
+    message: "Massa muscular esquel\xE9tica n\xE3o pode exceder o peso corporal.",
+    path: ["skeletalMuscleMassKg"]
+  }
+).refine(
+  (d) => d.weightKg == null || d.fatFreeMassKg == null || d.fatFreeMassKg <= d.weightKg,
+  {
+    message: "Massa livre de gordura n\xE3o pode exceder o peso corporal.",
+    path: ["fatFreeMassKg"]
+  }
+);
 var createAnamnesisSchema = external_exports.object({
   evaluatedAt: dateOnlySchema,
   aptitudeStatus: external_exports.enum(APTITUDE_STATUSES).default("apto"),
@@ -185993,6 +186166,21 @@ async function patchGrowthAssessment(assessmentId, athleteId, clubId, patch) {
     reason: `growth_updated:${assessmentId}`
   }).catch(() => void 0);
 }
+async function removeGrowthAssessment(assessmentId, athleteId, clubId) {
+  const deleted = await deleteGrowthAssessment(assessmentId, athleteId, clubId);
+  if (!deleted) {
+    throw new NotFoundError(
+      "Registro de crescimento ou matura\xE7\xE3o n\xE3o encontrado.",
+      "GROWTH_RECORD_NOT_FOUND"
+    );
+  }
+  await bumpClubKpiEpoch(clubId);
+  await enqueueKpiRecalculationJob({
+    clubId,
+    athleteIds: [athleteId],
+    reason: `growth_deleted:${assessmentId}`
+  }).catch(() => void 0);
+}
 
 // server/services/scoutService.ts
 async function listAthleteMatches(filter, pagination) {
@@ -186371,6 +186559,24 @@ async function updateGrowthHandler(req, res, next) {
       changesJson: { updatedFields: Object.keys(req.body) }
     });
     res.status(200).json({ data: { id: req.params.assessmentId, updated: true } });
+  } catch (err) {
+    next(err);
+  }
+}
+async function deleteGrowthHandler(req, res, next) {
+  try {
+    await removeGrowthAssessment(
+      req.params.assessmentId,
+      req.params.athleteId,
+      req.clubContext.clubId
+    );
+    await recordAuditTrail(req, {
+      action: "DELETE",
+      resourceTable: "growth_assessments",
+      resourceId: req.params.assessmentId,
+      athleteId: req.params.athleteId
+    });
+    res.status(204).send();
   } catch (err) {
     next(err);
   }
@@ -187999,6 +188205,13 @@ apiRouter.patch(
   requireAthleteAccess({ lgpdScope: "scope_biometrics_growth" }),
   updateGrowthHandler
 );
+apiRouter.delete(
+  "/athletes/:athleteId/growth/:assessmentId",
+  requireRoles("coordenador_tecnico", "diretor", "medico_fisiologia", "scout_analista"),
+  validateRequest({ params: athleteChildIdParamSchema("assessmentId") }),
+  requireAthleteAccess({ lgpdScope: "scope_biometrics_growth" }),
+  deleteGrowthHandler
+);
 apiRouter.get(
   "/athletes/:athleteId/readiness",
   validateRequest({ params: athleteIdParamSchema }),
@@ -188018,6 +188231,16 @@ apiRouter.post(
   validateRequest({ params: athleteIdParamSchema, body: createBioimpedanceSchema }),
   requireAthleteAccess({ lgpdScope: "scope_biometrics_growth", sensitiveHealth: true }),
   createBioimpedanceHandler
+);
+apiRouter.patch(
+  "/athletes/:athleteId/bioimpedance/:bioId",
+  requireRoles("medico_fisiologia"),
+  validateRequest({
+    params: athleteChildIdParamSchema("bioId"),
+    body: updateBioimpedanceSchema
+  }),
+  requireAthleteAccess({ lgpdScope: "scope_biometrics_growth", sensitiveHealth: true }),
+  updateBioimpedanceHandler
 );
 apiRouter.delete(
   "/athletes/:athleteId/bioimpedance/:bioId",

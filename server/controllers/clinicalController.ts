@@ -12,6 +12,7 @@ import {
   createBioimpedanceWithSegmental,
   deleteBioimpedance,
   listBioimpedance,
+  updateBioimpedanceWithSegmental,
 } from '../repositories/bioimpedanceRepository.ts';
 import { NotFoundError } from '../utils/errors.ts';
 import { parsePagination } from '../utils/pagination.ts';
@@ -66,6 +67,37 @@ export async function createBioimpedanceHandler(
     });
 
     res.status(201).json({ data: created });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateBioimpedanceHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const ok = await updateBioimpedanceWithSegmental(
+      req.params.bioId,
+      req.params.athleteId,
+      req.clubContext!.clubId,
+      req.body,
+    );
+    if (!ok) {
+      throw new NotFoundError('Avaliação de bioimpedância não encontrada.');
+    }
+
+    await recordAuditTrail(req, {
+      action: 'UPDATE',
+      resourceTable: 'bioimpedance_assessments',
+      resourceId: req.params.bioId,
+      athleteId: req.params.athleteId,
+      sensitiveHealthAccess: true,
+      changesJson: { updatedFields: Object.keys(req.body) },
+    });
+
+    res.status(200).json({ data: { id: req.params.bioId, updated: true } });
   } catch (err) {
     next(err);
   }

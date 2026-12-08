@@ -7,6 +7,7 @@ import {
 import { enqueueKpiRecalculationJob } from '../queues/bullmq.ts';
 import {
   createGrowthAssessment,
+  deleteGrowthAssessment,
   getGrowthGovernanceSummary,
   listGrowthAssessments,
   updateGrowthAssessment,
@@ -93,5 +94,25 @@ export async function patchGrowthAssessment(
     clubId,
     athleteIds: [athleteId],
     reason: `growth_updated:${assessmentId}`,
+  }).catch(() => undefined);
+}
+
+export async function removeGrowthAssessment(
+  assessmentId: string,
+  athleteId: string,
+  clubId: string,
+): Promise<void> {
+  const deleted = await deleteGrowthAssessment(assessmentId, athleteId, clubId);
+  if (!deleted) {
+    throw new NotFoundError(
+      'Registro de crescimento ou maturação não encontrado.',
+      'GROWTH_RECORD_NOT_FOUND',
+    );
+  }
+  await bumpClubKpiEpoch(clubId);
+  await enqueueKpiRecalculationJob({
+    clubId,
+    athleteIds: [athleteId],
+    reason: `growth_deleted:${assessmentId}`,
   }).catch(() => undefined);
 }

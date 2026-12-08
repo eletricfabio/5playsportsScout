@@ -3,6 +3,7 @@ import {
   Activity,
   HeartPulse,
   Lock,
+  Pencil,
   Plus,
   ShieldCheck,
   Stethoscope,
@@ -56,6 +57,8 @@ export function ClinicalBioAnamnesisView({
   const [modalError, setModalError] = useState<unknown>(null);
 
   const [bioModalOpen, setBioModalOpen] = useState(false);
+  const [editingBio, setEditingBio] = useState<BioimpedanceRecord | null>(null);
+  const [deletingBioId, setDeletingBioId] = useState<string | null>(null);
   const [anamnesisModalOpen, setAnamnesisModalOpen] = useState(false);
   const [injuryModalOpen, setInjuryModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -159,44 +162,125 @@ export function ClinicalBioAnamnesisView({
     void loadData();
   }, [loadData]);
 
-  async function handleCreateBioimpedance(e: FormEvent) {
+  function openNewBioModal() {
+    setModalError(null);
+    setEditingBio(null);
+    setBioDate(new Date().toISOString().slice(0, 16));
+    setEquipmentName('InBody 770');
+    setFastingHours('4');
+    setHydrationProtocol('Protocolo padrão pré-treino');
+    setWeightKg('');
+    setBodyFatPct('');
+    setSkeletalMuscleMassKg('');
+    setFatFreeMassKg('');
+    setTotalBodyWaterLiters('');
+    setTotalBodyWaterPct('');
+    setSegmentalSymmetryPct('');
+    setBmrKcal('');
+    setMidLeanKg('');
+    setMieLeanKg('');
+    setMsdLeanKg('');
+    setMseLeanKg('');
+    setTroncoLeanKg('');
+    setMidFatPct('');
+    setMieFatPct('');
+    setMsdFatPct('');
+    setMseFatPct('');
+    setTroncoFatPct('');
+    setBioNotes('');
+    setBioModalOpen(true);
+  }
+
+  function openEditBioModal(bio: BioimpedanceRecord) {
+    setModalError(null);
+    setEditingBio(bio);
+    setBioDate(bio.assessedAt ? bio.assessedAt.slice(0, 16) : new Date().toISOString().slice(0, 16));
+    setEquipmentName(bio.equipmentName);
+    setFastingHours(bio.fastingHours != null ? String(bio.fastingHours) : '');
+    setHydrationProtocol(bio.hydrationProtocol ?? '');
+    setWeightKg(String(bio.weightKg));
+    setBodyFatPct(String(bio.bodyFatPct));
+    setSkeletalMuscleMassKg(String(bio.skeletalMuscleMassKg));
+    setFatFreeMassKg(bio.fatFreeMassKg != null ? String(bio.fatFreeMassKg) : '');
+    setTotalBodyWaterLiters(bio.totalBodyWaterLiters != null ? String(bio.totalBodyWaterLiters) : '');
+    setTotalBodyWaterPct(bio.totalBodyWaterPct != null ? String(bio.totalBodyWaterPct) : '');
+    setSegmentalSymmetryPct(bio.segmentalSymmetryPct != null ? String(bio.segmentalSymmetryPct) : '');
+    setBmrKcal(bio.basalMetabolicRateKcal != null ? String(bio.basalMetabolicRateKcal) : '');
+    setMidLeanKg(bio.segmental ? String(bio.segmental.midLeanKg) : '');
+    setMieLeanKg(bio.segmental ? String(bio.segmental.mieLeanKg) : '');
+    setMsdLeanKg(bio.segmental ? String(bio.segmental.msdLeanKg) : '');
+    setMseLeanKg(bio.segmental ? String(bio.segmental.mseLeanKg) : '');
+    setTroncoLeanKg(bio.segmental ? String(bio.segmental.troncoLeanKg) : '');
+    setMidFatPct(bio.segmental?.midFatPct != null ? String(bio.segmental.midFatPct) : '');
+    setMieFatPct(bio.segmental?.mieFatPct != null ? String(bio.segmental.mieFatPct) : '');
+    setMsdFatPct(bio.segmental?.msdFatPct != null ? String(bio.segmental.msdFatPct) : '');
+    setMseFatPct(bio.segmental?.mseFatPct != null ? String(bio.segmental.mseFatPct) : '');
+    setTroncoFatPct(bio.segmental?.troncoFatPct != null ? String(bio.segmental.troncoFatPct) : '');
+    setBioNotes(bio.notes ?? '');
+    setBioModalOpen(true);
+  }
+
+  async function handleSaveBioimpedance(e: FormEvent) {
     e.preventDefault();
     setSubmitting(true);
     setModalError(null);
     try {
+      const weightNum = Number(weightKg);
+      const mmeNum = Number(skeletalMuscleMassKg);
+      const ffmNum = fatFreeMassKg ? Number(fatFreeMassKg) : null;
+
+      if (mmeNum > weightNum) {
+        throw new Error('Massa muscular esquelética não pode exceder o peso corporal.');
+      }
+      if (ffmNum !== null && ffmNum > weightNum) {
+        throw new Error('Massa livre de gordura não pode exceder o peso corporal.');
+      }
+
       const isoDate = bioDate.length === 16 ? `${bioDate}:00Z` : new Date(bioDate).toISOString();
-      await apiRequest(`/athletes/${athlete.id}/bioimpedance`, {
-        method: 'POST',
-        context,
-        body: {
-          assessedAt: isoDate,
-          equipmentName: equipmentName.trim(),
-          fastingHours: fastingHours ? Number(fastingHours) : null,
-          hydrationProtocol: hydrationProtocol.trim() || null,
-          weightKg: Number(weightKg),
-          bodyFatPct: Number(bodyFatPct),
-          skeletalMuscleMassKg: Number(skeletalMuscleMassKg),
-          fatFreeMassKg: fatFreeMassKg ? Number(fatFreeMassKg) : null,
-          totalBodyWaterLiters: totalBodyWaterLiters ? Number(totalBodyWaterLiters) : null,
-          totalBodyWaterPct: totalBodyWaterPct ? Number(totalBodyWaterPct) : null,
-          segmentalSymmetryPct: segmentalSymmetryPct ? Number(segmentalSymmetryPct) : null,
-          basalMetabolicRateKcal: bmrKcal ? Number(bmrKcal) : null,
-          notes: bioNotes.trim() || null,
-          segmental: {
-            midLeanKg: Number(midLeanKg),
-            mieLeanKg: Number(mieLeanKg),
-            msdLeanKg: Number(msdLeanKg),
-            mseLeanKg: Number(mseLeanKg),
-            troncoLeanKg: Number(troncoLeanKg),
-            midFatPct: midFatPct ? Number(midFatPct) : null,
-            mieFatPct: mieFatPct ? Number(mieFatPct) : null,
-            msdFatPct: msdFatPct ? Number(msdFatPct) : null,
-            mseFatPct: mseFatPct ? Number(mseFatPct) : null,
-            troncoFatPct: troncoFatPct ? Number(troncoFatPct) : null,
-          },
+      const payload = {
+        assessedAt: isoDate,
+        equipmentName: equipmentName.trim(),
+        fastingHours: fastingHours !== '' ? Number(fastingHours) : null,
+        hydrationProtocol: hydrationProtocol.trim() || null,
+        weightKg: weightNum,
+        bodyFatPct: Number(bodyFatPct),
+        skeletalMuscleMassKg: mmeNum,
+        fatFreeMassKg: ffmNum,
+        totalBodyWaterLiters: totalBodyWaterLiters !== '' ? Number(totalBodyWaterLiters) : null,
+        totalBodyWaterPct: totalBodyWaterPct !== '' ? Number(totalBodyWaterPct) : null,
+        segmentalSymmetryPct: segmentalSymmetryPct !== '' ? Number(segmentalSymmetryPct) : null,
+        basalMetabolicRateKcal: bmrKcal !== '' ? Number(bmrKcal) : null,
+        notes: bioNotes.trim() || null,
+        segmental: {
+          midLeanKg: Number(midLeanKg),
+          mieLeanKg: Number(mieLeanKg),
+          msdLeanKg: Number(msdLeanKg),
+          mseLeanKg: Number(mseLeanKg),
+          troncoLeanKg: Number(troncoLeanKg),
+          midFatPct: midFatPct !== '' ? Number(midFatPct) : null,
+          mieFatPct: mieFatPct !== '' ? Number(mieFatPct) : null,
+          msdFatPct: msdFatPct !== '' ? Number(msdFatPct) : null,
+          mseFatPct: mseFatPct !== '' ? Number(mseFatPct) : null,
+          troncoFatPct: troncoFatPct !== '' ? Number(troncoFatPct) : null,
         },
-      });
+      };
+
+      if (editingBio) {
+        await apiRequest(`/athletes/${athlete.id}/bioimpedance/${editingBio.id}`, {
+          method: 'PATCH',
+          context,
+          body: payload,
+        });
+      } else {
+        await apiRequest(`/athletes/${athlete.id}/bioimpedance`, {
+          method: 'POST',
+          context,
+          body: payload,
+        });
+      }
+
       setBioModalOpen(false);
+      setEditingBio(null);
       await loadData();
     } catch (err) {
       setModalError(err);
@@ -206,6 +290,8 @@ export function ClinicalBioAnamnesisView({
   }
 
   async function handleDeleteBio(bioId: string) {
+    setDeletingBioId(bioId);
+    setClinicalError(null);
     try {
       await apiRequest(`/athletes/${athlete.id}/bioimpedance/${bioId}`, {
         method: 'DELETE',
@@ -214,6 +300,8 @@ export function ClinicalBioAnamnesisView({
       await loadData();
     } catch (err) {
       setClinicalError(err);
+    } finally {
+      setDeletingBioId(null);
     }
   }
 
@@ -420,10 +508,7 @@ export function ClinicalBioAnamnesisView({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setModalError(null);
-                    setBioModalOpen(true);
-                  }}
+                  onClick={openNewBioModal}
                   className="inline-flex items-center gap-1.5 whitespace-nowrap rounded bg-header-dark px-3 py-1.5 text-xs font-bold text-white hover:bg-gray-800"
                 >
                   <Plus className="h-3.5 w-3.5 text-gold-accent" />
@@ -763,14 +848,27 @@ export function ClinicalBioAnamnesisView({
                         </td>
                         {canWriteClinical && (
                           <td className="px-3 py-2 text-right">
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteBio(b.id)}
-                              aria-label="Excluir avaliação"
-                              className="rounded p-1 text-text-muted hover:bg-danger-bg hover:text-danger"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => openEditBioModal(b)}
+                                aria-label="Editar avaliação"
+                                title="Editar avaliação"
+                                className="rounded p-1 text-text-muted hover:bg-surface-subtle hover:text-on-card-surface"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingBioId === b.id}
+                                onClick={() => void handleDeleteBio(b.id)}
+                                aria-label="Excluir avaliação"
+                                title="Excluir avaliação"
+                                className="rounded p-1 text-text-muted hover:bg-danger-bg hover:text-danger disabled:opacity-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
                           </td>
                         )}
                       </tr>
@@ -929,15 +1027,23 @@ export function ClinicalBioAnamnesisView({
         </>
       )}
 
-      {/* Modal: Nova Bioimpedância Segmentar */}
+      {/* Modal: Nova / Editar Bioimpedância Segmentar */}
       <Modal
         open={bioModalOpen}
-        onClose={() => setBioModalOpen(false)}
-        title="Registrar Avaliação de Bioimpedância Segmentar"
+        onClose={() => {
+          setBioModalOpen(false);
+          setEditingBio(null);
+          setModalError(null);
+        }}
+        title={
+          editingBio
+            ? 'Editar Avaliação de Bioimpedância Segmentar'
+            : 'Registrar Avaliação de Bioimpedância Segmentar'
+        }
         subtitle={`Atleta: ${athlete.fullName}`}
         maxWidthClass="max-w-3xl"
       >
-        <form onSubmit={handleCreateBioimpedance} className="space-y-4">
+        <form onSubmit={handleSaveBioimpedance} className="space-y-4">
           {Boolean(modalError) && <ErrorAlertCard error={modalError} />}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
@@ -1196,7 +1302,11 @@ export function ClinicalBioAnamnesisView({
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setBioModalOpen(false)}
+              onClick={() => {
+                setBioModalOpen(false);
+                setEditingBio(null);
+                setModalError(null);
+              }}
               className="rounded border border-border-strong px-4 py-2 text-xs font-bold"
             >
               Cancelar
@@ -1206,7 +1316,11 @@ export function ClinicalBioAnamnesisView({
               disabled={submitting}
               className="rounded bg-header-dark px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
             >
-              {submitting ? 'Salvando...' : 'Salvar Bioimpedância'}
+              {submitting
+                ? 'Salvando...'
+                : editingBio
+                  ? 'Atualizar Bioimpedância'
+                  : 'Salvar Bioimpedância'}
             </button>
           </div>
         </form>

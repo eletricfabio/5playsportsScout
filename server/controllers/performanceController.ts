@@ -6,6 +6,7 @@ import {
   listAthleteGrowthRecords,
   patchGrowthAssessment,
   registerGrowthAssessment,
+  removeGrowthAssessment,
 } from '../services/growthService.ts';
 import {
   addFinishingEventToMatch,
@@ -345,6 +346,31 @@ export async function updateGrowthHandler(
     });
 
     res.status(200).json({ data: { id: req.params.assessmentId, updated: true } });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteGrowthHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    await removeGrowthAssessment(
+      req.params.assessmentId,
+      req.params.athleteId,
+      req.clubContext!.clubId,
+    );
+
+    await recordAuditTrail(req, {
+      action: 'DELETE',
+      resourceTable: 'growth_assessments',
+      resourceId: req.params.assessmentId,
+      athleteId: req.params.athleteId,
+    });
+
+    res.status(204).send();
   } catch (err) {
     next(err);
   }
