@@ -60,6 +60,15 @@ import {
   updateMatchHandler,
 } from '../controllers/performanceController.ts';
 import {
+  createPhysicalSessionsHandler,
+  deletePhysicalSessionHandler,
+  getAthletePhysicalAnalysisHandler,
+  getPhysicalOverviewHandler,
+  getPhysicalReferencesHandler,
+  parsePhysicalFileHandler,
+  upsertPhysicalReferenceHandler,
+} from '../controllers/physicalController.ts';
+import {
   createScheduleEventHandler,
   deleteScheduleEventHandler,
   getScheduleOverviewHandler,
@@ -101,6 +110,7 @@ import { MAX_IMAGE_FILE_BYTES } from '../utils/imageValidation.ts';
 import {
   athleteChildIdParamSchema,
   athleteIdParamSchema,
+  athletePhysicalAnalysisQuerySchema,
   athleteProfileOverviewQuerySchema,
   compareAthletesQuerySchema,
   createAnamnesisSchema,
@@ -116,6 +126,7 @@ import {
   createLgpdConsentSchema,
   createMatchScoutSchema,
   createOnboardingClubSchema,
+  createPhysicalSessionsBatchSchema,
   createScheduleEventSchema,
   createTrophySchema,
   grantMembershipSchema,
@@ -128,6 +139,7 @@ import {
   listMatchesQuerySchema,
   matchEventParamSchema,
   paginationQuerySchema,
+  physicalOverviewQuerySchema,
   recalculateAnalyticsBodySchema,
   revokeLgpdConsentSchema,
   scheduleOverviewQuerySchema,
@@ -141,6 +153,7 @@ import {
   updateMatchScoutSchema,
   updateProfileSchema,
   updateScheduleEventSchema,
+  upsertPhysicalReferenceSchema,
   uuidParamSchema,
   verifyDocumentSchema,
 } from '../validators/schemas.ts';
@@ -170,6 +183,23 @@ const uploadSpreadsheet = multer({
     const validMime = !file.mimetype || ALLOWED_SPREADSHEET_MIMES.has(file.mimetype);
     if (!validExt || !validMime) {
       cb(new ValidationError('Envie apenas planilhas válidas nos formatos .csv ou .xlsx.'));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+const uploadPhysicalGps = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 10 * 1024 * 1024, // 10 MB
+    files: 1,
+  },
+  fileFilter: (_req, file, cb) => {
+    const lower = file.originalname.toLowerCase();
+    const validExt = lower.endsWith('.fit') || lower.endsWith('.csv') || lower.endsWith('.xlsx');
+    if (!validExt) {
+      cb(new ValidationError('Envie apenas arquivos GPS nos formatos .fit, .csv ou .xlsx.'));
       return;
     }
     cb(null, true);
@@ -344,6 +374,50 @@ apiRouter.delete(
   requireRoles('coordenador_tecnico', 'diretor', 'scout_analista', 'medico_fisiologia'),
   validateRequest({ params: uuidParamSchema('eventId') }),
   deleteScheduleEventHandler,
+);
+
+// --- Physical Sports Science & GPS Telemetry (1Hz / 10Hz+) ---
+apiRouter.get(
+  '/physical/overview',
+  validateRequest({ query: physicalOverviewQuerySchema }),
+  getPhysicalOverviewHandler,
+);
+
+apiRouter.get('/physical/references', getPhysicalReferencesHandler);
+
+apiRouter.put(
+  '/physical/references',
+  requireRoles('coordenador_tecnico', 'diretor', 'scout_analista', 'medico_fisiologia'),
+  validateRequest({ body: upsertPhysicalReferenceSchema }),
+  upsertPhysicalReferenceHandler,
+);
+
+apiRouter.post(
+  '/physical/parse-file',
+  requireRoles('coordenador_tecnico', 'diretor', 'scout_analista', 'medico_fisiologia'),
+  uploadPhysicalGps.single('file'),
+  parsePhysicalFileHandler,
+);
+
+apiRouter.post(
+  '/physical/sessions',
+  requireRoles('coordenador_tecnico', 'diretor', 'scout_analista', 'medico_fisiologia'),
+  validateRequest({ body: createPhysicalSessionsBatchSchema }),
+  createPhysicalSessionsHandler,
+);
+
+apiRouter.get(
+  '/physical/athletes/:athleteId',
+  validateRequest({ params: athleteIdParamSchema, query: athletePhysicalAnalysisQuerySchema }),
+  requireAthleteAccess({ lgpdScope: 'scope_sport_analytics' }),
+  getAthletePhysicalAnalysisHandler,
+);
+
+apiRouter.delete(
+  '/physical/sessions/:sessionId',
+  requireRoles('coordenador_tecnico', 'diretor', 'scout_analista', 'medico_fisiologia'),
+  validateRequest({ params: uuidParamSchema('sessionId') }),
+  deletePhysicalSessionHandler,
 );
 
 // --- Athletes, Guardians, LGPD & Documents ---

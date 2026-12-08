@@ -13,6 +13,10 @@ import {
   MATCH_CONTEXTS,
   MATCH_OUTCOMES,
   MATCH_PHASES,
+  PHYSICAL_POSITIONS,
+  PHYSICAL_SENSOR_MODES,
+  PHYSICAL_SESSION_TYPES,
+  PHYSICAL_SOURCE_FORMATS,
   PITCH_ZONES,
   RBAC_ROLES,
   SCHEDULE_EVENT_STATUSES,
@@ -889,4 +893,74 @@ export const updateScheduleEventSchema = z
       path: ['confirmedAthletes'],
     },
   );
+
+// --- Physical GPS Telemetry & Reference Matrices ---
+
+const idealMinTupleSchema = z
+  .tuple([z.number().min(0).max(50000), z.number().min(0).max(50000)])
+  .refine(([ideal, min]) => ideal >= min, {
+    message: 'Meta ideal deve ser maior ou igual ao mínimo aceitável.',
+  });
+
+const positionMatrixRowSchema = z.object({
+  mpm: idealMinTupleSchema,
+  vmax: idealMinTupleSchema,
+  hsr: idealMinTupleSchema,
+  sprints: idealMinTupleSchema,
+  hi: idealMinTupleSchema,
+});
+
+export const upsertPhysicalReferenceSchema = z.object({
+  categoryKey: z.string().trim().min(2).max(60),
+  sprintThresholdKmh: z.number().min(12).max(42),
+  matrix: z.object({
+    Zagueiro: positionMatrixRowSchema,
+    Lateral: positionMatrixRowSchema,
+    Volante: positionMatrixRowSchema,
+    Meia: positionMatrixRowSchema,
+    Ponta: positionMatrixRowSchema,
+    Centroavante: positionMatrixRowSchema,
+  }),
+});
+
+export const physicalOverviewQuerySchema = z.object({
+  categoryId: z.string().uuid().optional(),
+  positionGroup: z.enum(PHYSICAL_POSITIONS).optional(),
+  sessionType: z.enum(PHYSICAL_SESSION_TYPES).optional(),
+});
+
+export const athletePhysicalAnalysisQuerySchema = z.object({
+  sessionType: z.enum(PHYSICAL_SESSION_TYPES).optional(),
+  limit: z.coerce.number().int().min(1).max(30).optional(),
+});
+
+export const physicalSessionItemSchema = z.object({
+  athleteId: z.string().uuid(),
+  categoryId: z.string().uuid().nullable().optional(),
+  scheduleEventId: z.string().uuid().nullable().optional(),
+  sessionDate: dateOnlySchema,
+  sessionLabel: z.string().trim().min(2).max(180),
+  sessionType: z.enum(PHYSICAL_SESSION_TYPES),
+  positionGroup: z.enum(PHYSICAL_POSITIONS),
+  sensorMode: z.enum(PHYSICAL_SENSOR_MODES),
+  hardwareLabel: z.string().trim().max(80).nullable().optional(),
+  sourceFormat: z.enum(PHYSICAL_SOURCE_FORMATS),
+  originalFilename: z.string().trim().max(255).nullable().optional(),
+  durationMinutes: z.number().min(0).max(600).nullable().optional(),
+  totalDistanceM: z.number().min(0).max(60000).nullable().optional(),
+  metersPerMin: z.number().min(0).max(350),
+  maxSpeedKmh: z.number().min(0).max(50),
+  hsrP90M: z.number().min(0).max(10000),
+  sprintsP90: z.number().min(0).max(300),
+  highIntensityPct: z.number().min(0).max(100).nullable().optional(),
+  accelerationsP90: z.number().min(0).max(500).nullable().optional(),
+  decelerationsP90: z.number().min(0).max(500).nullable().optional(),
+  playerLoad: z.number().min(0).max(5000).nullable().optional(),
+  notes: z.string().trim().max(1000).nullable().optional(),
+});
+
+export const createPhysicalSessionsBatchSchema = z.object({
+  sessions: z.array(physicalSessionItemSchema).min(1).max(150),
+});
+
 

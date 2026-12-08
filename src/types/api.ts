@@ -918,3 +918,230 @@ export interface ScheduleOverviewResponse {
   upcomingEvaluations: ScheduleEventRecord[];
   pendingBiometricAlerts: SchedulePendingBiometricAlert[];
 }
+
+export type PhysicalPositionGroup =
+  | 'Zagueiro'
+  | 'Lateral'
+  | 'Volante'
+  | 'Meia'
+  | 'Ponta'
+  | 'Centroavante';
+
+export type PhysicalSensorMode = '1hz' | '10hz';
+
+export type PhysicalSessionType =
+  | 'Jogo Oficial'
+  | 'Amistoso'
+  | 'Treino'
+  | 'Treino Tático'
+  | 'Coletivo';
+
+export type PhysicalSourceFormat = 'fit' | 'csv' | 'xlsx' | 'manual';
+export type PhysicalMetricKey = 'mpm' | 'vmax' | 'hsr' | 'sprints' | 'hi';
+export type PhysicalSemaphore = 'green' | 'yellow' | 'red' | 'gray';
+
+export interface PhysicalPositionTarget {
+  mpm: [number, number];
+  vmax: [number, number];
+  hsr: [number, number];
+  sprints: [number, number];
+  hi: [number, number];
+}
+
+export type PhysicalReferenceMatrix = Record<PhysicalPositionGroup, PhysicalPositionTarget>;
+
+export interface PhysicalReferenceCategoryEntry {
+  categoryKey: string;
+  sprintThresholdKmh: number;
+  matrix: PhysicalReferenceMatrix;
+  isCustomized: boolean;
+  updatedAt: string | null;
+}
+
+export interface PhysicalReferenceStoreResponse {
+  categoryOrder: string[];
+  references: Record<string, PhysicalReferenceCategoryEntry>;
+}
+
+export interface PhysicalSessionRecord {
+  id: string;
+  clubId: string;
+  athleteId: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  scheduleEventId: string | null;
+  sessionDate: string;
+  sessionLabel: string;
+  sessionType: PhysicalSessionType;
+  positionGroup: PhysicalPositionGroup;
+  sensorMode: PhysicalSensorMode;
+  hardwareLabel: string | null;
+  sourceFormat: PhysicalSourceFormat;
+  originalFilename: string | null;
+  durationMinutes: number | null;
+  totalDistanceM: number | null;
+  metersPerMin: number;
+  maxSpeedKmh: number;
+  hsrP90M: number;
+  sprintsP90: number;
+  highIntensityPct: number | null;
+  accelerationsP90: number | null;
+  decelerationsP90: number | null;
+  playerLoad: number | null;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface PhysicalSquadAthleteRow {
+  athleteId: string;
+  fullName: string;
+  shirtName: string | null;
+  jerseyNumber: number | null;
+  photoStorageKey: string | null;
+  categoryId: string | null;
+  categoryName: string;
+  categoryTierKey: string;
+  primaryPosition: TacticalPosition;
+  positionGroup: PhysicalPositionGroup;
+  sessionsCount: number;
+  latestSessionDate: string;
+  latestSessionType: PhysicalSessionType;
+  sensorMode: PhysicalSensorMode;
+  metersPerMin: number;
+  maxSpeedKmh: number;
+  hsrP90M: number;
+  sprintsP90: number;
+  highIntensityPct: number | null;
+  accelerationsP90: number | null;
+  decelerationsP90: number | null;
+  playerLoad: number | null;
+  semaphores: {
+    mpm: PhysicalSemaphore;
+    vmax: PhysicalSemaphore;
+    hsr: PhysicalSemaphore;
+    sprints: PhysicalSemaphore;
+    hi: PhysicalSemaphore;
+    load: PhysicalSemaphore;
+    overall: PhysicalSemaphore;
+  };
+}
+
+export interface PhysicalSquadOverviewResponse {
+  athletes: PhysicalSquadAthleteRow[];
+  totalSessionsCount: number;
+  athletesWithDataCount: number;
+  sensor10HzCount: number;
+  sensor1HzCount: number;
+  references: Record<string, PhysicalReferenceCategoryEntry>;
+}
+
+export interface AthletePhysicalAnalysisResponse {
+  athlete: {
+    id: string;
+    fullName: string;
+    shirtName: string | null;
+    jerseyNumber: number | null;
+    photoStorageKey: string | null;
+    categoryId: string | null;
+    categoryName: string;
+    categoryTierKey: string;
+    primaryPosition: TacticalPosition;
+    positionGroup: PhysicalPositionGroup;
+  };
+  sessionsCount: number;
+  dominantSensorMode: PhysicalSensorMode;
+  hardwareLabel: string;
+  sprintThresholdKmh: number;
+  target: PhysicalPositionTarget;
+  kpis: {
+    metersPerMin: number | null;
+    maxSpeedKmh: number | null;
+    hsrP90M: number | null;
+    sprintsP90: number | null;
+    highIntensityPct: number | null;
+    accelerationsP90: number | null;
+    decelerationsP90: number | null;
+    playerLoad: number | null;
+  };
+  semaphores: {
+    mpm: PhysicalSemaphore;
+    vmax: PhysicalSemaphore;
+    hsr: PhysicalSemaphore;
+    sprints: PhysicalSemaphore;
+    hi: PhysicalSemaphore;
+    acc: PhysicalSemaphore;
+    dec: PhysicalSemaphore;
+    load: PhysicalSemaphore;
+  };
+  radarAxes: Array<{
+    label: string;
+    idealNormalized: number;
+    athleteNormalized: number;
+  }>;
+  trendSessions: Array<{
+    id: string;
+    label: string;
+    sessionDate: string;
+    sessionType: PhysicalSessionType;
+    sensorMode: PhysicalSensorMode;
+    hsrP90M: number;
+    metersPerMin: number;
+    maxSpeedKmh: number;
+  }>;
+  sessions: PhysicalSessionRecord[];
+}
+
+export type PhysicalSystemField =
+  | 'ignore'
+  | 'athlete_match'
+  | 'session_date'
+  | 'session_label'
+  | 'duration_minutes'
+  | 'total_distance_m'
+  | 'meters_per_min'
+  | 'max_speed_kmh'
+  | 'hsr_p90_m'
+  | 'sprints_p90'
+  | 'high_intensity_pct'
+  | 'accelerations_p90'
+  | 'decelerations_p90'
+  | 'player_load';
+
+export interface ParsedFitTelemetryResponse {
+  mode: 'fit';
+  sensorMode: '1hz';
+  hardwareLabel: string;
+  originalFilename: string;
+  recordCount: number;
+  sessionDate: string | null;
+  durationMinutes: number;
+  totalDistanceM: number;
+  metersPerMin: number;
+  maxSpeedKmh: number;
+  hsrP90M: number;
+  sprintsP90: number;
+  highIntensityPct: number;
+  accelerationsP90: null;
+  decelerationsP90: null;
+  playerLoad: null;
+}
+
+export interface ParsedSpreadsheetTelemetryResponse {
+  mode: 'spreadsheet';
+  sensorMode: '10hz';
+  hardwareLabel: string;
+  originalFilename: string;
+  sourceFormat: 'csv' | 'xlsx';
+  rowCount: number;
+  columns: Array<{
+    columnName: string;
+    sampleValue: string | null;
+    suggestedField: PhysicalSystemField;
+  }>;
+  rows: Array<Record<string, string | null>>;
+}
+
+export type PhysicalParseResponse =
+  | ParsedFitTelemetryResponse
+  | ParsedSpreadsheetTelemetryResponse;
+

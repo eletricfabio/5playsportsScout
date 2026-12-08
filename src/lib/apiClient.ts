@@ -50,7 +50,7 @@ function buildUrl(
 async function performFetch(
   url: string,
   options: {
-    method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+    method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
     body?: unknown;
     formData?: FormData;
     context?: ApiContextHeaders;
@@ -107,7 +107,7 @@ async function performFetch(
 export async function apiRequest<T>(
   path: string,
   options?: {
-    method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+    method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
     query?: Record<string, string | number | boolean | undefined | null>;
     body?: unknown;
     formData?: FormData;

@@ -172,6 +172,31 @@ export const SCHEDULE_EVENT_STATUSES = [
 ] as const;
 export type ScheduleEventStatus = (typeof SCHEDULE_EVENT_STATUSES)[number];
 
+export const PHYSICAL_POSITIONS = [
+  'Zagueiro',
+  'Lateral',
+  'Volante',
+  'Meia',
+  'Ponta',
+  'Centroavante',
+] as const;
+export type PhysicalPositionGroup = (typeof PHYSICAL_POSITIONS)[number];
+
+export const PHYSICAL_SENSOR_MODES = ['1hz', '10hz'] as const;
+export type PhysicalSensorMode = (typeof PHYSICAL_SENSOR_MODES)[number];
+
+export const PHYSICAL_SESSION_TYPES = [
+  'Jogo Oficial',
+  'Amistoso',
+  'Treino',
+  'Treino Tático',
+  'Coletivo',
+] as const;
+export type PhysicalSessionType = (typeof PHYSICAL_SESSION_TYPES)[number];
+
+export const PHYSICAL_SOURCE_FORMATS = ['fit', 'csv', 'xlsx', 'manual'] as const;
+export type PhysicalSourceFormat = (typeof PHYSICAL_SOURCE_FORMATS)[number];
+
 export interface UserMembership {
   id: string;
   userId: string;

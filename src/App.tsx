@@ -6,6 +6,7 @@ import {
   Building2,
   CalendarDays,
   Camera,
+  Gauge,
   GitCompareArrows,
   LogOut,
   Palette,
@@ -26,6 +27,7 @@ import { ClinicalBioAnamnesisView } from './components/ClinicalBioAnamnesisView'
 import { ClubAccessModal } from './components/ClubAccessModal';
 import { HubScoutView } from './components/HubScoutView';
 import { Modal } from './components/Modal';
+import { PhysicalScienceView } from './components/PhysicalScienceView';
 import { RegistrationGrowthView } from './components/RegistrationGrowthView';
 import { ScheduleAgendaView } from './components/ScheduleAgendaView';
 import { AthleteAvatar, ClubLogoBadge } from './components/ScoutVisualPrimitives';
@@ -57,6 +59,7 @@ type ModuleTab =
   | 'perfil_atleta'
   | 'comparacao'
   | 'hub_scout'
+  | 'fisico_gps'
   | 'cadastro_crescimento'
   | 'bio_anamnese'
   | 'carreira_trofeus';
@@ -69,6 +72,7 @@ const NAV_TABS: Array<{ id: ModuleTab; label: string; icon: typeof BarChart3 }> 
   { id: 'perfil_atleta', label: 'Perfil do Atleta', icon: User },
   { id: 'comparacao', label: 'Comparar', icon: GitCompareArrows },
   { id: 'hub_scout', label: 'Hub / Scout', icon: BarChart3 },
+  { id: 'fisico_gps', label: 'Físico / GPS', icon: Gauge },
   { id: 'cadastro_crescimento', label: 'Cadastro & Crescimento', icon: Ruler },
   { id: 'bio_anamnese', label: 'Bioimpedância & Anamnese', icon: Activity },
   { id: 'carreira_trofeus', label: 'Carreira & Troféus', icon: Award },
@@ -300,7 +304,10 @@ function AppWorkspace() {
 
   const activeAthlete = athletes.find((a) => a.id === selectedAthleteId) ?? null;
   const isSingleAthleteTab =
-    activeTab !== 'elenco' && activeTab !== 'comparacao' && activeTab !== 'agenda';
+    activeTab !== 'elenco' &&
+    activeTab !== 'comparacao' &&
+    activeTab !== 'agenda' &&
+    activeTab !== 'fisico_gps';
   const canManageSchedule = activeRoles.some(
     (r) =>
       r === 'coordenador_tecnico' ||
@@ -532,6 +539,15 @@ function AppWorkspace() {
               setActiveTab(tab);
             }}
             onNavigateClubTab={(tab) => setActiveTab(tab)}
+          />
+        ) : activeTab === 'fisico_gps' ? (
+          <PhysicalScienceView
+            apiContext={apiContext}
+            athletes={athletes}
+            categories={categories}
+            selectedAthleteId={selectedAthleteId}
+            onSelectAthleteId={(id) => setSelectedAthleteId(id)}
+            canEdit={canManageSchedule}
           />
         ) : activeTab === 'comparacao' ? (
           <AthleteComparisonView

@@ -182912,6 +182912,23 @@ var SCHEDULE_EVENT_STATUSES = [
   "concluido",
   "cancelado"
 ];
+var PHYSICAL_POSITIONS = [
+  "Zagueiro",
+  "Lateral",
+  "Volante",
+  "Meia",
+  "Ponta",
+  "Centroavante"
+];
+var PHYSICAL_SENSOR_MODES = ["1hz", "10hz"];
+var PHYSICAL_SESSION_TYPES = [
+  "Jogo Oficial",
+  "Amistoso",
+  "Treino",
+  "Treino T\xE1tico",
+  "Coletivo"
+];
+var PHYSICAL_SOURCE_FORMATS = ["fit", "csv", "xlsx", "manual"];
 
 // server/validators/schemas.ts
 var dateOnlySchema = external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data deve estar no formato YYYY-MM-DD.");
@@ -183583,6 +183600,64 @@ var updateScheduleEventSchema = external_exports.object({
     path: ["confirmedAthletes"]
   }
 );
+var idealMinTupleSchema = external_exports.tuple([external_exports.number().min(0).max(5e4), external_exports.number().min(0).max(5e4)]).refine(([ideal, min]) => ideal >= min, {
+  message: "Meta ideal deve ser maior ou igual ao m\xEDnimo aceit\xE1vel."
+});
+var positionMatrixRowSchema = external_exports.object({
+  mpm: idealMinTupleSchema,
+  vmax: idealMinTupleSchema,
+  hsr: idealMinTupleSchema,
+  sprints: idealMinTupleSchema,
+  hi: idealMinTupleSchema
+});
+var upsertPhysicalReferenceSchema = external_exports.object({
+  categoryKey: external_exports.string().trim().min(2).max(60),
+  sprintThresholdKmh: external_exports.number().min(12).max(42),
+  matrix: external_exports.object({
+    Zagueiro: positionMatrixRowSchema,
+    Lateral: positionMatrixRowSchema,
+    Volante: positionMatrixRowSchema,
+    Meia: positionMatrixRowSchema,
+    Ponta: positionMatrixRowSchema,
+    Centroavante: positionMatrixRowSchema
+  })
+});
+var physicalOverviewQuerySchema = external_exports.object({
+  categoryId: external_exports.string().uuid().optional(),
+  positionGroup: external_exports.enum(PHYSICAL_POSITIONS).optional(),
+  sessionType: external_exports.enum(PHYSICAL_SESSION_TYPES).optional()
+});
+var athletePhysicalAnalysisQuerySchema = external_exports.object({
+  sessionType: external_exports.enum(PHYSICAL_SESSION_TYPES).optional(),
+  limit: external_exports.coerce.number().int().min(1).max(30).optional()
+});
+var physicalSessionItemSchema = external_exports.object({
+  athleteId: external_exports.string().uuid(),
+  categoryId: external_exports.string().uuid().nullable().optional(),
+  scheduleEventId: external_exports.string().uuid().nullable().optional(),
+  sessionDate: dateOnlySchema,
+  sessionLabel: external_exports.string().trim().min(2).max(180),
+  sessionType: external_exports.enum(PHYSICAL_SESSION_TYPES),
+  positionGroup: external_exports.enum(PHYSICAL_POSITIONS),
+  sensorMode: external_exports.enum(PHYSICAL_SENSOR_MODES),
+  hardwareLabel: external_exports.string().trim().max(80).nullable().optional(),
+  sourceFormat: external_exports.enum(PHYSICAL_SOURCE_FORMATS),
+  originalFilename: external_exports.string().trim().max(255).nullable().optional(),
+  durationMinutes: external_exports.number().min(0).max(600).nullable().optional(),
+  totalDistanceM: external_exports.number().min(0).max(6e4).nullable().optional(),
+  metersPerMin: external_exports.number().min(0).max(350),
+  maxSpeedKmh: external_exports.number().min(0).max(50),
+  hsrP90M: external_exports.number().min(0).max(1e4),
+  sprintsP90: external_exports.number().min(0).max(300),
+  highIntensityPct: external_exports.number().min(0).max(100).nullable().optional(),
+  accelerationsP90: external_exports.number().min(0).max(500).nullable().optional(),
+  decelerationsP90: external_exports.number().min(0).max(500).nullable().optional(),
+  playerLoad: external_exports.number().min(0).max(5e3).nullable().optional(),
+  notes: external_exports.string().trim().max(1e3).nullable().optional()
+});
+var createPhysicalSessionsBatchSchema = external_exports.object({
+  sessions: external_exports.array(physicalSessionItemSchema).min(1).max(150)
+});
 
 // node_modules/csv-parse/lib/api/CsvError.js
 var CsvError = class _CsvError extends Error {
@@ -186643,6 +186718,1163 @@ async function deleteGrowthHandler(req, res, next) {
   }
 }
 
+// server/repositories/physicalRepository.ts
+var BASE_PRO_REFERENCE_MATRIX = {
+  Zagueiro: { mpm: [106, 98], vmax: [31.5, 29.8], hsr: [480, 390], sprints: [14, 10], hi: [8.5, 7] },
+  Lateral: { mpm: [114, 105], vmax: [33.2, 31.4], hsr: [820, 690], sprints: [26, 20], hi: [12, 10.2] },
+  Volante: { mpm: [118, 109], vmax: [31, 29.4], hsr: [740, 620], sprints: [20, 15], hi: [11.2, 9.5] },
+  Meia: { mpm: [116, 107], vmax: [31.8, 30], hsr: [780, 650], sprints: [22, 17], hi: [11.5, 9.8] },
+  Ponta: { mpm: [112, 103], vmax: [34, 32], hsr: [890, 740], sprints: [28, 22], hi: [12.8, 10.8] },
+  Centroavante: { mpm: [104, 96], vmax: [32.6, 30.8], hsr: [620, 510], sprints: [21, 16], hi: [9.8, 8.2] }
+};
+var METRIC_DECIMALS = {
+  mpm: 0,
+  vmax: 1,
+  hsr: 0,
+  sprints: 0,
+  hi: 1
+};
+function scalePhysicalMatrix(source, factor) {
+  const result = {};
+  for (const pos of PHYSICAL_POSITIONS) {
+    const row = source[pos];
+    result[pos] = {
+      mpm: [
+        Number((row.mpm[0] * factor).toFixed(METRIC_DECIMALS.mpm)),
+        Number((row.mpm[1] * factor).toFixed(METRIC_DECIMALS.mpm))
+      ],
+      vmax: [
+        Number((row.vmax[0] * factor).toFixed(METRIC_DECIMALS.vmax)),
+        Number((row.vmax[1] * factor).toFixed(METRIC_DECIMALS.vmax))
+      ],
+      hsr: [
+        Number((row.hsr[0] * factor).toFixed(METRIC_DECIMALS.hsr)),
+        Number((row.hsr[1] * factor).toFixed(METRIC_DECIMALS.hsr))
+      ],
+      sprints: [
+        Number((row.sprints[0] * factor).toFixed(METRIC_DECIMALS.sprints)),
+        Number((row.sprints[1] * factor).toFixed(METRIC_DECIMALS.sprints))
+      ],
+      hi: [
+        Number((row.hi[0] * factor).toFixed(METRIC_DECIMALS.hi)),
+        Number((row.hi[1] * factor).toFixed(METRIC_DECIMALS.hi))
+      ]
+    };
+  }
+  return result;
+}
+function mapTacticalToPhysicalPosition(pos) {
+  switch (pos) {
+    case "GK":
+    case "ZAG":
+      return "Zagueiro";
+    case "LD":
+    case "LE":
+    case "ALA":
+      return "Lateral";
+    case "VOL":
+      return "Volante";
+    case "MC":
+    case "MEI":
+      return "Meia";
+    case "MD":
+    case "ME":
+    case "PD":
+    case "PE":
+      return "Ponta";
+    case "CA":
+    case "SA":
+      return "Centroavante";
+    default:
+      return "Meia";
+  }
+}
+function normalizeCategoryTierKey(categoryName) {
+  const raw = (categoryName ?? "").trim();
+  if (!raw) return "Profissional";
+  const lower2 = raw.toLowerCase();
+  if (lower2.includes("prof") || lower2.includes("principal") || lower2.includes("adult")) {
+    return "Profissional";
+  }
+  const subMatch = lower2.match(/sub[\s-]*(\d+)/) ?? lower2.match(/\bu[\s-]*(\d+)\b/);
+  if (subMatch) {
+    const age = Number(subMatch[1]);
+    if (age >= 19) return "Sub-20";
+    if (age >= 16) return "Sub-17";
+    if (age >= 14) return "Sub-15";
+    return `Sub-${age}`;
+  }
+  return raw;
+}
+function defaultFactorAndThreshold(categoryKey) {
+  const lower2 = categoryKey.toLowerCase();
+  if (lower2 === "profissional") return { factor: 1, threshold: 25.2 };
+  if (lower2 === "sub-20") return { factor: 0.96, threshold: 24.5 };
+  if (lower2 === "sub-17") return { factor: 0.92, threshold: 23.5 };
+  if (lower2 === "sub-15") return { factor: 0.85, threshold: 22 };
+  const subMatch = lower2.match(/sub-(\d+)/);
+  if (subMatch) {
+    const age = Number(subMatch[1]);
+    if (age >= 12) return { factor: 0.78, threshold: 20.5 };
+    if (age >= 10) return { factor: 0.72, threshold: 19 };
+    return { factor: 0.66, threshold: 18 };
+  }
+  return { factor: 0.92, threshold: 23.5 };
+}
+function evalPhysicalMetric(matrix, positionGroup, key, value) {
+  if (value === null || value === void 0 || Number.isNaN(value)) return "gray";
+  const pair = matrix[positionGroup]?.[key];
+  if (!pair) return "yellow";
+  if (value >= pair[0]) return "green";
+  if (value >= pair[1]) return "yellow";
+  return "red";
+}
+function computeOverallSemaphore(matrix, positionGroup, metrics) {
+  const statuses = [
+    evalPhysicalMetric(matrix, positionGroup, "mpm", metrics.mpm),
+    evalPhysicalMetric(matrix, positionGroup, "vmax", metrics.vmax),
+    evalPhysicalMetric(matrix, positionGroup, "hsr", metrics.hsr),
+    evalPhysicalMetric(matrix, positionGroup, "sprints", metrics.sprints)
+  ];
+  if (statuses.filter((s2) => s2 === "red").length >= 2) return "red";
+  if (statuses.every((s2) => s2 === "green")) return "green";
+  return "yellow";
+}
+var physicalTablesPromise = null;
+async function ensurePhysicalTablesReady() {
+  if (!physicalTablesPromise) {
+    physicalTablesPromise = (async () => {
+      await dbQuery(`
+        CREATE TABLE IF NOT EXISTS public.physical_reference_matrices (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          club_id UUID NOT NULL REFERENCES public.clubs(id) ON DELETE CASCADE,
+          category_key VARCHAR(60) NOT NULL,
+          sprint_threshold_kmh NUMERIC(5,2) NOT NULL DEFAULT 25.2,
+          matrix_json JSONB NOT NULL,
+          updated_by_user_id UUID REFERENCES public.users(id) ON DELETE SET NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          CONSTRAINT uq_physical_ref_club_cat UNIQUE (club_id, category_key),
+          CONSTRAINT chk_physical_ref_cat_not_blank CHECK (length(btrim(category_key)) >= 2),
+          CONSTRAINT chk_physical_ref_sprint_range CHECK (sprint_threshold_kmh >= 12 AND sprint_threshold_kmh <= 42)
+        );
+      `);
+      await dbQuery(`
+        CREATE TABLE IF NOT EXISTS public.physical_telemetry_sessions (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          club_id UUID NOT NULL REFERENCES public.clubs(id) ON DELETE CASCADE,
+          athlete_id UUID NOT NULL REFERENCES public.athletes(id) ON DELETE CASCADE,
+          category_id UUID REFERENCES public.categories(id) ON DELETE SET NULL,
+          schedule_event_id UUID REFERENCES public.club_schedule_events(id) ON DELETE SET NULL,
+          session_date DATE NOT NULL,
+          session_label VARCHAR(180) NOT NULL,
+          session_type VARCHAR(40) NOT NULL,
+          position_group VARCHAR(30) NOT NULL,
+          sensor_mode VARCHAR(10) NOT NULL,
+          hardware_label VARCHAR(80),
+          source_format VARCHAR(15) NOT NULL,
+          original_filename VARCHAR(255),
+          duration_minutes NUMERIC(6,2),
+          total_distance_m NUMERIC(10,2),
+          meters_per_min NUMERIC(6,2) NOT NULL,
+          max_speed_kmh NUMERIC(5,2) NOT NULL,
+          hsr_p90_m NUMERIC(8,2) NOT NULL,
+          sprints_p90 NUMERIC(6,2) NOT NULL,
+          high_intensity_pct NUMERIC(5,2),
+          accelerations_p90 NUMERIC(6,2),
+          decelerations_p90 NUMERIC(6,2),
+          player_load NUMERIC(8,2),
+          notes TEXT,
+          created_by_user_id UUID REFERENCES public.users(id) ON DELETE SET NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+    })().catch((err) => {
+      physicalTablesPromise = null;
+      throw err;
+    });
+  }
+  await physicalTablesPromise;
+}
+async function getPhysicalReferencesForClub(clubId) {
+  await ensurePhysicalTablesReady();
+  const [catsRes, savedRes] = await Promise.all([
+    dbQuery(
+      `SELECT name FROM public.categories WHERE club_id = $1 ORDER BY min_age ASC NULLS LAST, name ASC`,
+      [clubId]
+    ),
+    dbQuery(
+      `SELECT category_key, sprint_threshold_kmh, matrix_json, updated_at
+       FROM public.physical_reference_matrices
+       WHERE club_id = $1`,
+      [clubId]
+    )
+  ]);
+  const keySet = /* @__PURE__ */ new Set(["Profissional", "Sub-20", "Sub-17", "Sub-15"]);
+  for (const cat of catsRes.rows) {
+    keySet.add(normalizeCategoryTierKey(cat.name));
+  }
+  for (const row of savedRes.rows) {
+    keySet.add(row.category_key);
+  }
+  const savedMap = new Map(savedRes.rows.map((r2) => [r2.category_key, r2]));
+  const references = {};
+  const orderedKeys = Array.from(keySet).sort((a, b) => {
+    const order = ["Profissional", "Sub-20", "Sub-17", "Sub-15", "Sub-13", "Sub-11", "Sub-9", "Sub-7", "Sub-6"];
+    const ia = order.indexOf(a);
+    const ib = order.indexOf(b);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.localeCompare(b, "pt-BR");
+  });
+  for (const key of orderedKeys) {
+    const saved = savedMap.get(key);
+    if (saved) {
+      references[key] = {
+        categoryKey: key,
+        sprintThresholdKmh: Number(saved.sprint_threshold_kmh),
+        matrix: saved.matrix_json,
+        isCustomized: true,
+        updatedAt: saved.updated_at.toISOString()
+      };
+    } else {
+      const { factor, threshold } = defaultFactorAndThreshold(key);
+      references[key] = {
+        categoryKey: key,
+        sprintThresholdKmh: threshold,
+        matrix: scalePhysicalMatrix(BASE_PRO_REFERENCE_MATRIX, factor),
+        isCustomized: false,
+        updatedAt: null
+      };
+    }
+  }
+  return { categoryOrder: orderedKeys, references };
+}
+async function upsertPhysicalReferenceForClub(params) {
+  await ensurePhysicalTablesReady();
+  const res = await dbQuery(
+    `INSERT INTO public.physical_reference_matrices (
+       club_id, category_key, sprint_threshold_kmh, matrix_json, updated_by_user_id
+     ) VALUES ($1, $2, $3, $4::jsonb, $5)
+     ON CONFLICT (club_id, category_key)
+     DO UPDATE SET
+       sprint_threshold_kmh = EXCLUDED.sprint_threshold_kmh,
+       matrix_json = EXCLUDED.matrix_json,
+       updated_by_user_id = EXCLUDED.updated_by_user_id,
+       updated_at = NOW()
+     RETURNING category_key, sprint_threshold_kmh, matrix_json, updated_at`,
+    [
+      params.clubId,
+      params.categoryKey.trim(),
+      params.sprintThresholdKmh,
+      JSON.stringify(params.matrix),
+      params.updatedByUserId
+    ]
+  );
+  const row = res.rows[0];
+  return {
+    categoryKey: row.category_key,
+    sprintThresholdKmh: Number(row.sprint_threshold_kmh),
+    matrix: row.matrix_json,
+    isCustomized: true,
+    updatedAt: row.updated_at.toISOString()
+  };
+}
+async function createPhysicalSessionsBatch(params) {
+  await ensurePhysicalTablesReady();
+  return withTransaction(async (client) => {
+    const created = [];
+    const athleteIds = Array.from(new Set(params.sessions.map((s2) => s2.athleteId)));
+    const athletesRes = await client.query(
+      `SELECT id, primary_category_id
+       FROM public.athletes
+       WHERE club_id = $1 AND id = ANY($2::uuid[])`,
+      [params.clubId, athleteIds]
+    );
+    const athleteCatMap = new Map(athletesRes.rows.map((a) => [a.id, a.primary_category_id]));
+    for (const id of athleteIds) {
+      if (!athleteCatMap.has(id)) {
+        throw new NotFoundError("Um ou mais atletas informados n\xE3o pertencem ao clube.", "ATHLETE_NOT_FOUND");
+      }
+      const athCat = athleteCatMap.get(id);
+      if (params.scopedCategoryIds.length > 0 && athCat && !params.scopedCategoryIds.includes(athCat)) {
+        throw new ValidationError("Atleta fora do escopo de categoria autorizado.");
+      }
+    }
+    const eventIds = Array.from(
+      new Set(params.sessions.map((s2) => s2.scheduleEventId).filter((v) => Boolean(v)))
+    );
+    const validEvents = /* @__PURE__ */ new Set();
+    if (eventIds.length > 0) {
+      const evRes = await client.query(
+        `SELECT id FROM public.club_schedule_events WHERE club_id = $1 AND id = ANY($2::uuid[])`,
+        [params.clubId, eventIds]
+      );
+      evRes.rows.forEach((r2) => validEvents.add(r2.id));
+    }
+    for (const s2 of params.sessions) {
+      const resolvedCategoryId = s2.categoryId ?? athleteCatMap.get(s2.athleteId) ?? null;
+      const resolvedEventId = s2.scheduleEventId && validEvents.has(s2.scheduleEventId) ? s2.scheduleEventId : null;
+      const accel = s2.sensorMode === "10hz" ? s2.accelerationsP90 ?? null : null;
+      const decel = s2.sensorMode === "10hz" ? s2.decelerationsP90 ?? null : null;
+      const load = s2.sensorMode === "10hz" ? s2.playerLoad ?? null : null;
+      const ins = await client.query(
+        `INSERT INTO public.physical_telemetry_sessions (
+           club_id, athlete_id, category_id, schedule_event_id,
+           session_date, session_label, session_type, position_group,
+           sensor_mode, hardware_label, source_format, original_filename,
+           duration_minutes, total_distance_m, meters_per_min, max_speed_kmh,
+           hsr_p90_m, sprints_p90, high_intensity_pct,
+           accelerations_p90, decelerations_p90, player_load, notes, created_by_user_id
+         ) VALUES (
+           $1, $2, $3, $4,
+           $5::date, $6, $7, $8,
+           $9, $10, $11, $12,
+           $13, $14, $15, $16,
+           $17, $18, $19,
+           $20, $21, $22, $23, $24
+         )
+         RETURNING *`,
+        [
+          params.clubId,
+          s2.athleteId,
+          resolvedCategoryId,
+          resolvedEventId,
+          s2.sessionDate,
+          s2.sessionLabel.trim(),
+          s2.sessionType,
+          s2.positionGroup,
+          s2.sensorMode,
+          s2.hardwareLabel?.trim() || (s2.sensorMode === "10hz" ? "GPS 10Hz \u2022 Planilha" : "GPS 1Hz \u2022 .FIT"),
+          s2.sourceFormat,
+          s2.originalFilename ?? null,
+          s2.durationMinutes ?? null,
+          s2.totalDistanceM ?? null,
+          s2.metersPerMin,
+          s2.maxSpeedKmh,
+          s2.hsrP90M,
+          s2.sprintsP90,
+          s2.highIntensityPct ?? null,
+          accel,
+          decel,
+          load,
+          s2.notes ?? null,
+          params.createdByUserId
+        ]
+      );
+      const r2 = ins.rows[0];
+      created.push({
+        id: r2.id,
+        clubId: r2.club_id,
+        athleteId: r2.athlete_id,
+        categoryId: r2.category_id,
+        categoryName: null,
+        scheduleEventId: r2.schedule_event_id,
+        sessionDate: r2.session_date instanceof Date ? r2.session_date.toISOString().slice(0, 10) : String(r2.session_date).slice(0, 10),
+        sessionLabel: r2.session_label,
+        sessionType: r2.session_type,
+        positionGroup: r2.position_group,
+        sensorMode: r2.sensor_mode,
+        hardwareLabel: r2.hardware_label,
+        sourceFormat: r2.source_format,
+        originalFilename: r2.original_filename,
+        durationMinutes: r2.duration_minutes !== null ? Number(r2.duration_minutes) : null,
+        totalDistanceM: r2.total_distance_m !== null ? Number(r2.total_distance_m) : null,
+        metersPerMin: Number(r2.meters_per_min),
+        maxSpeedKmh: Number(r2.max_speed_kmh),
+        hsrP90M: Number(r2.hsr_p90_m),
+        sprintsP90: Number(r2.sprints_p90),
+        highIntensityPct: r2.high_intensity_pct !== null ? Number(r2.high_intensity_pct) : null,
+        accelerationsP90: r2.accelerations_p90 !== null ? Number(r2.accelerations_p90) : null,
+        decelerationsP90: r2.decelerations_p90 !== null ? Number(r2.decelerations_p90) : null,
+        playerLoad: r2.player_load !== null ? Number(r2.player_load) : null,
+        notes: r2.notes,
+        createdAt: r2.created_at.toISOString()
+      });
+    }
+    return created;
+  });
+}
+async function deletePhysicalSession(clubId, sessionId, scopedCategoryIds) {
+  await ensurePhysicalTablesReady();
+  const existing = await dbQuery(
+    `SELECT id, athlete_id, category_id
+     FROM public.physical_telemetry_sessions
+     WHERE id = $1 AND club_id = $2`,
+    [sessionId, clubId]
+  );
+  if (existing.rows.length === 0) {
+    throw new NotFoundError("Sess\xE3o f\xEDsica GPS n\xE3o encontrada.");
+  }
+  const row = existing.rows[0];
+  if (scopedCategoryIds.length > 0 && row.category_id && !scopedCategoryIds.includes(row.category_id)) {
+    throw new ValidationError("Sess\xE3o fora do escopo de categoria autorizado.");
+  }
+  await dbQuery(`DELETE FROM public.physical_telemetry_sessions WHERE id = $1 AND club_id = $2`, [
+    sessionId,
+    clubId
+  ]);
+  return { id: row.id, athleteId: row.athlete_id };
+}
+async function getPhysicalSquadOverview(clubId, options) {
+  await ensurePhysicalTablesReady();
+  const { references } = await getPhysicalReferencesForClub(clubId);
+  const values = [clubId];
+  const conditions = ["s.club_id = $1"];
+  if (options.categoryId) {
+    values.push(options.categoryId);
+    conditions.push(`COALESCE(s.category_id, a.primary_category_id) = $${values.length}`);
+  }
+  if (options.scopedCategoryIds.length > 0) {
+    values.push(options.scopedCategoryIds);
+    conditions.push(
+      `(COALESCE(s.category_id, a.primary_category_id) IS NULL OR COALESCE(s.category_id, a.primary_category_id) = ANY($${values.length}::uuid[]))`
+    );
+  }
+  if (options.guardianUserId) {
+    values.push(options.guardianUserId);
+    conditions.push(
+      `EXISTS (SELECT 1 FROM public.guardians g WHERE g.athlete_id = a.id AND g.user_id = $${values.length})`
+    );
+  }
+  if (options.positionGroup) {
+    values.push(options.positionGroup);
+    conditions.push(`s.position_group = $${values.length}`);
+  }
+  if (options.sessionType) {
+    values.push(options.sessionType);
+    conditions.push(`s.session_type = $${values.length}`);
+  }
+  const rowsRes = await dbQuery(
+    `SELECT
+       a.id AS athlete_id,
+       a.full_name,
+       a.shirt_name,
+       a.jersey_number,
+       a.photo_storage_key,
+       COALESCE(s.category_id, a.primary_category_id) AS category_id,
+       c.name AS category_name,
+       a.primary_position,
+       s.position_group,
+       s.session_date,
+       s.session_type,
+       s.sensor_mode,
+       s.meters_per_min,
+       s.max_speed_kmh,
+       s.hsr_p90_m,
+       s.sprints_p90,
+       s.high_intensity_pct,
+       s.accelerations_p90,
+       s.decelerations_p90,
+       s.player_load
+     FROM public.physical_telemetry_sessions s
+     INNER JOIN public.athletes a ON a.id = s.athlete_id
+     LEFT JOIN public.categories c ON c.id = COALESCE(s.category_id, a.primary_category_id)
+     WHERE ${conditions.join(" AND ")}
+     ORDER BY s.session_date DESC, s.created_at DESC`,
+    values
+  );
+  const grouped = /* @__PURE__ */ new Map();
+  for (const r2 of rowsRes.rows) {
+    const arr = grouped.get(r2.athlete_id) ?? [];
+    arr.push(r2);
+    grouped.set(r2.athlete_id, arr);
+  }
+  const athletes = [];
+  let sensor10HzCount = 0;
+  let sensor1HzCount = 0;
+  for (const [, list] of grouped) {
+    const latest = list[0];
+    const recent = list.slice(0, 10);
+    const n = recent.length;
+    const avg = (nums) => nums.length > 0 ? nums.reduce((acc, v) => acc + v, 0) / nums.length : 0;
+    const metersPerMin = Number(avg(recent.map((x2) => Number(x2.meters_per_min))).toFixed(1));
+    const maxSpeedKmh = Number(
+      Math.max(...recent.map((x2) => Number(x2.max_speed_kmh))).toFixed(1)
+    );
+    const hsrP90M = Number(avg(recent.map((x2) => Number(x2.hsr_p90_m))).toFixed(0));
+    const sprintsP90 = Number(avg(recent.map((x2) => Number(x2.sprints_p90))).toFixed(1));
+    const hiVals = recent.map((x2) => x2.high_intensity_pct !== null ? Number(x2.high_intensity_pct) : null).filter((v) => v !== null);
+    const highIntensityPct = hiVals.length > 0 ? Number(avg(hiVals).toFixed(1)) : null;
+    const accVals = recent.map((x2) => x2.accelerations_p90 !== null ? Number(x2.accelerations_p90) : null).filter((v) => v !== null);
+    const decVals = recent.map((x2) => x2.decelerations_p90 !== null ? Number(x2.decelerations_p90) : null).filter((v) => v !== null);
+    const loadVals = recent.map((x2) => x2.player_load !== null ? Number(x2.player_load) : null).filter((v) => v !== null);
+    const sensorMode = loadVals.length > 0 || accVals.length > 0 ? "10hz" : "1hz";
+    if (sensorMode === "10hz") sensor10HzCount += 1;
+    else sensor1HzCount += 1;
+    const accelerationsP90 = accVals.length > 0 ? Number(avg(accVals).toFixed(1)) : null;
+    const decelerationsP90 = decVals.length > 0 ? Number(avg(decVals).toFixed(1)) : null;
+    const playerLoad = loadVals.length > 0 ? Number(avg(loadVals).toFixed(0)) : null;
+    const categoryName = latest.category_name ?? "Profissional";
+    const categoryTierKey = normalizeCategoryTierKey(categoryName);
+    const refEntry = references[categoryTierKey] ?? references["Profissional"];
+    const matrix = refEntry.matrix;
+    const pos = latest.position_group;
+    const semaphores = {
+      mpm: evalPhysicalMetric(matrix, pos, "mpm", metersPerMin),
+      vmax: evalPhysicalMetric(matrix, pos, "vmax", maxSpeedKmh),
+      hsr: evalPhysicalMetric(matrix, pos, "hsr", hsrP90M),
+      sprints: evalPhysicalMetric(matrix, pos, "sprints", sprintsP90),
+      hi: evalPhysicalMetric(matrix, pos, "hi", highIntensityPct),
+      load: playerLoad === null ? "gray" : playerLoad >= 490 ? "green" : playerLoad >= 400 ? "yellow" : "red",
+      overall: computeOverallSemaphore(matrix, pos, {
+        mpm: metersPerMin,
+        vmax: maxSpeedKmh,
+        hsr: hsrP90M,
+        sprints: sprintsP90
+      })
+    };
+    athletes.push({
+      athleteId: latest.athlete_id,
+      fullName: latest.full_name,
+      shirtName: latest.shirt_name,
+      jerseyNumber: latest.jersey_number,
+      photoStorageKey: latest.photo_storage_key,
+      categoryId: latest.category_id,
+      categoryName,
+      categoryTierKey,
+      primaryPosition: latest.primary_position,
+      positionGroup: pos,
+      sessionsCount: n,
+      latestSessionDate: latest.session_date instanceof Date ? latest.session_date.toISOString().slice(0, 10) : String(latest.session_date).slice(0, 10),
+      latestSessionType: latest.session_type,
+      sensorMode,
+      metersPerMin,
+      maxSpeedKmh,
+      hsrP90M,
+      sprintsP90,
+      highIntensityPct,
+      accelerationsP90,
+      decelerationsP90,
+      playerLoad,
+      semaphores
+    });
+  }
+  return {
+    athletes,
+    totalSessionsCount: rowsRes.rows.length,
+    athletesWithDataCount: athletes.length,
+    sensor10HzCount,
+    sensor1HzCount,
+    references
+  };
+}
+async function getAthletePhysicalAnalysis(clubId, athleteId, options) {
+  await ensurePhysicalTablesReady();
+  const athRes = await dbQuery(
+    `SELECT a.id, a.full_name, a.shirt_name, a.jersey_number, a.photo_storage_key,
+            a.primary_category_id, c.name AS category_name, a.primary_position
+     FROM public.athletes a
+     LEFT JOIN public.categories c ON c.id = a.primary_category_id
+     WHERE a.id = $1 AND a.club_id = $2`,
+    [athleteId, clubId]
+  );
+  if (athRes.rows.length === 0) {
+    throw new NotFoundError("Atleta n\xE3o encontrado no clube.");
+  }
+  const ath = athRes.rows[0];
+  const categoryName = ath.category_name ?? "Profissional";
+  const categoryTierKey = normalizeCategoryTierKey(categoryName);
+  const { references } = await getPhysicalReferencesForClub(clubId);
+  const refEntry = references[categoryTierKey] ?? references["Profissional"];
+  const paramsList = [clubId, athleteId];
+  let typeClause = "";
+  if (options.sessionType) {
+    paramsList.push(options.sessionType);
+    typeClause = `AND s.session_type = $${paramsList.length}`;
+  }
+  const limit = options.limit ?? 20;
+  paramsList.push(limit);
+  const sessRes = await dbQuery(
+    `SELECT s.*, c.name AS category_name
+     FROM public.physical_telemetry_sessions s
+     LEFT JOIN public.categories c ON c.id = s.category_id
+     WHERE s.club_id = $1 AND s.athlete_id = $2 ${typeClause}
+     ORDER BY s.session_date DESC, s.created_at DESC
+     LIMIT $${paramsList.length}`,
+    paramsList
+  );
+  const sessions = sessRes.rows.map((r2) => ({
+    id: r2.id,
+    clubId: r2.club_id,
+    athleteId: r2.athlete_id,
+    categoryId: r2.category_id,
+    categoryName: r2.category_name,
+    scheduleEventId: r2.schedule_event_id,
+    sessionDate: r2.session_date instanceof Date ? r2.session_date.toISOString().slice(0, 10) : String(r2.session_date).slice(0, 10),
+    sessionLabel: r2.session_label,
+    sessionType: r2.session_type,
+    positionGroup: r2.position_group,
+    sensorMode: r2.sensor_mode,
+    hardwareLabel: r2.hardware_label,
+    sourceFormat: r2.source_format,
+    originalFilename: r2.original_filename,
+    durationMinutes: r2.duration_minutes !== null ? Number(r2.duration_minutes) : null,
+    totalDistanceM: r2.total_distance_m !== null ? Number(r2.total_distance_m) : null,
+    metersPerMin: Number(r2.meters_per_min),
+    maxSpeedKmh: Number(r2.max_speed_kmh),
+    hsrP90M: Number(r2.hsr_p90_m),
+    sprintsP90: Number(r2.sprints_p90),
+    highIntensityPct: r2.high_intensity_pct !== null ? Number(r2.high_intensity_pct) : null,
+    accelerationsP90: r2.accelerations_p90 !== null ? Number(r2.accelerations_p90) : null,
+    decelerationsP90: r2.decelerations_p90 !== null ? Number(r2.decelerations_p90) : null,
+    playerLoad: r2.player_load !== null ? Number(r2.player_load) : null,
+    notes: r2.notes,
+    createdAt: r2.created_at.toISOString()
+  }));
+  const positionGroup = sessions[0]?.positionGroup ?? mapTacticalToPhysicalPosition(ath.primary_position);
+  const target = refEntry.matrix[positionGroup];
+  const recent10 = sessions.slice(0, 10);
+  const avgOrNull = (arr, decimals) => arr.length > 0 ? Number((arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(decimals)) : null;
+  const metersPerMin = avgOrNull(recent10.map((s2) => s2.metersPerMin), 1);
+  const maxSpeedKmh = recent10.length > 0 ? Number(Math.max(...recent10.map((s2) => s2.maxSpeedKmh)).toFixed(1)) : null;
+  const hsrP90M = avgOrNull(recent10.map((s2) => s2.hsrP90M), 0);
+  const sprintsP90 = avgOrNull(recent10.map((s2) => s2.sprintsP90), 1);
+  const highIntensityPct = avgOrNull(
+    recent10.map((s2) => s2.highIntensityPct).filter((v) => v !== null),
+    1
+  );
+  const accelerationsP90 = avgOrNull(
+    recent10.map((s2) => s2.accelerationsP90).filter((v) => v !== null),
+    1
+  );
+  const decelerationsP90 = avgOrNull(
+    recent10.map((s2) => s2.decelerationsP90).filter((v) => v !== null),
+    1
+  );
+  const playerLoad = avgOrNull(
+    recent10.map((s2) => s2.playerLoad).filter((v) => v !== null),
+    0
+  );
+  const has10Hz = accelerationsP90 !== null || decelerationsP90 !== null || playerLoad !== null;
+  const dominantSensorMode = has10Hz ? "10hz" : "1hz";
+  const hardwareLabel = sessions[0]?.hardwareLabel ?? (has10Hz ? "GPS 10Hz \u2022 Pro" : "GPS 1Hz \u2022 .FIT");
+  const matrix = refEntry.matrix;
+  const semaphores = {
+    mpm: evalPhysicalMetric(matrix, positionGroup, "mpm", metersPerMin),
+    vmax: evalPhysicalMetric(matrix, positionGroup, "vmax", maxSpeedKmh),
+    hsr: evalPhysicalMetric(matrix, positionGroup, "hsr", hsrP90M),
+    sprints: evalPhysicalMetric(matrix, positionGroup, "sprints", sprintsP90),
+    hi: evalPhysicalMetric(matrix, positionGroup, "hi", highIntensityPct),
+    acc: accelerationsP90 === null ? "gray" : accelerationsP90 >= 32 ? "green" : accelerationsP90 >= 25 ? "yellow" : "red",
+    dec: decelerationsP90 === null ? "gray" : decelerationsP90 >= 28 ? "green" : decelerationsP90 >= 22 ? "yellow" : "red",
+    load: playerLoad === null ? "gray" : playerLoad >= 490 ? "green" : playerLoad >= 400 ? "yellow" : "red"
+  };
+  const norm = (val, ideal) => {
+    if (val === null || ideal <= 0) return 0;
+    return Number(Math.min(1, Math.max(0.15, val / ideal * 0.85)).toFixed(2));
+  };
+  const radarAxes = [
+    { label: "Metros/Min", idealNormalized: 0.85, athleteNormalized: norm(metersPerMin, target.mpm[0]) },
+    { label: "Vel. M\xE1x", idealNormalized: 0.85, athleteNormalized: norm(maxSpeedKmh, target.vmax[0]) },
+    { label: "HSR p90", idealNormalized: 0.85, athleteNormalized: norm(hsrP90M, target.hsr[0]) },
+    { label: "Sprints p90", idealNormalized: 0.85, athleteNormalized: norm(sprintsP90, target.sprints[0]) },
+    { label: "% Alta Int.", idealNormalized: 0.85, athleteNormalized: norm(highIntensityPct, target.hi[0]) }
+  ];
+  if (dominantSensorMode === "10hz") {
+    radarAxes.push(
+      { label: "Acelera\xE7\xF5es", idealNormalized: 0.85, athleteNormalized: norm(accelerationsP90, 35) },
+      { label: "Desacel.", idealNormalized: 0.85, athleteNormalized: norm(decelerationsP90, 32) },
+      { label: "Player Load", idealNormalized: 0.85, athleteNormalized: norm(playerLoad, 490) }
+    );
+  }
+  const trendSessions = recent10.slice().reverse().map((s2) => ({
+    id: s2.id,
+    label: s2.sessionLabel,
+    sessionDate: s2.sessionDate,
+    sessionType: s2.sessionType,
+    sensorMode: s2.sensorMode,
+    hsrP90M: s2.hsrP90M,
+    metersPerMin: s2.metersPerMin,
+    maxSpeedKmh: s2.maxSpeedKmh
+  }));
+  return {
+    athlete: {
+      id: ath.id,
+      fullName: ath.full_name,
+      shirtName: ath.shirt_name,
+      jerseyNumber: ath.jersey_number,
+      photoStorageKey: ath.photo_storage_key,
+      categoryId: ath.primary_category_id,
+      categoryName,
+      categoryTierKey,
+      primaryPosition: ath.primary_position,
+      positionGroup
+    },
+    sessionsCount: sessions.length,
+    dominantSensorMode,
+    hardwareLabel,
+    sprintThresholdKmh: refEntry.sprintThresholdKmh,
+    target,
+    kpis: {
+      metersPerMin,
+      maxSpeedKmh,
+      hsrP90M,
+      sprintsP90,
+      highIntensityPct,
+      accelerationsP90,
+      decelerationsP90,
+      playerLoad
+    },
+    semaphores,
+    radarAxes,
+    trendSessions,
+    sessions
+  };
+}
+
+// server/services/fitParserService.ts
+var FIT_EPOCH_UNIX_SECONDS = 631065600;
+function readUInt(buf, offset, size, littleEndian) {
+  if (offset + size > buf.length) return null;
+  if (size === 1) return buf.readUInt8(offset);
+  if (size === 2) return littleEndian ? buf.readUInt16LE(offset) : buf.readUInt16BE(offset);
+  if (size === 4) return littleEndian ? buf.readUInt32LE(offset) : buf.readUInt32BE(offset);
+  return null;
+}
+function parseFitBinaryBuffer(buf, originalFilename, sprintThresholdKmh = 25.2) {
+  if (buf.length < 14) {
+    throw new ValidationError("Arquivo .FIT inv\xE1lido ou truncado (cabe\xE7alho incompleto).");
+  }
+  const headerSize = buf.readUInt8(0);
+  if (headerSize !== 12 && headerSize !== 14) {
+    throw new ValidationError("Cabe\xE7alho .FIT n\xE3o reconhecido.");
+  }
+  const signature = buf.toString("ascii", 8, 12);
+  if (signature !== ".FIT") {
+    throw new ValidationError("Assinatura bin\xE1ria .FIT ausente no arquivo enviado.");
+  }
+  const dataSize = buf.readUInt32LE(4);
+  const dataEnd = Math.min(buf.length, headerSize + dataSize);
+  if (dataEnd <= headerSize) {
+    throw new ValidationError("Arquivo .FIT n\xE3o cont\xE9m registros de dados v\xE1lidos.");
+  }
+  let offset = headerSize;
+  const localDefs = /* @__PURE__ */ new Map();
+  let sessionElapsedSec = 0;
+  let sessionDistanceM = 0;
+  let sessionMaxSpeedKmh = 0;
+  let sessionDate = null;
+  let hardwareBrand = "GPS 1Hz";
+  let recordCount = 0;
+  let prevTimestamp = null;
+  let prevDistanceM = null;
+  let lastRecordDistanceM = 0;
+  let firstRecordTs = null;
+  let lastRecordTs = null;
+  let hsrDistanceM = 0;
+  let maxRecordSpeedKmh = 0;
+  let sprintCount = 0;
+  let consecutiveAboveSprint = 0;
+  let inSprintBout = false;
+  const manufacturerNames = {
+    1: "Garmin",
+    15: "Wahoo",
+    89: "iGPSPORT",
+    265: "Bryton",
+    281: "Catapult",
+    294: "STATSports"
+  };
+  while (offset < dataEnd) {
+    const recordHeader = buf.readUInt8(offset);
+    offset += 1;
+    if ((recordHeader & 128) !== 0) {
+      const localMesgType2 = recordHeader >> 5 & 3;
+      const def2 = localDefs.get(localMesgType2);
+      if (!def2) break;
+      const recordBytes = def2.fields.reduce((acc, f3) => acc + f3.size, 0) + def2.devFieldsSize;
+      if (offset + recordBytes > dataEnd) break;
+      offset += recordBytes;
+      continue;
+    }
+    const isDefinition = (recordHeader & 64) !== 0;
+    const hasDevData = (recordHeader & 32) !== 0;
+    const localMesgType = recordHeader & 15;
+    if (isDefinition) {
+      if (offset + 5 > dataEnd) break;
+      const arch = buf.readUInt8(offset + 1);
+      const littleEndian = arch === 0;
+      const globalMesgNum = littleEndian ? buf.readUInt16LE(offset + 2) : buf.readUInt16BE(offset + 2);
+      const numFields = buf.readUInt8(offset + 4);
+      offset += 5;
+      const fields = [];
+      for (let i2 = 0; i2 < numFields; i2 += 1) {
+        if (offset + 3 > dataEnd) break;
+        fields.push({
+          fieldDefNum: buf.readUInt8(offset),
+          size: buf.readUInt8(offset + 1),
+          baseType: buf.readUInt8(offset + 2)
+        });
+        offset += 3;
+      }
+      let devFieldsSize = 0;
+      if (hasDevData && offset < dataEnd) {
+        const numDevFields = buf.readUInt8(offset);
+        offset += 1;
+        for (let d = 0; d < numDevFields; d += 1) {
+          if (offset + 3 > dataEnd) break;
+          devFieldsSize += buf.readUInt8(offset + 1);
+          offset += 3;
+        }
+      }
+      localDefs.set(localMesgType, {
+        globalMesgNum,
+        littleEndian,
+        fields,
+        devFieldsSize
+      });
+      continue;
+    }
+    const def = localDefs.get(localMesgType);
+    if (!def) break;
+    const totalFieldBytes = def.fields.reduce((acc, f3) => acc + f3.size, 0) + def.devFieldsSize;
+    if (offset + totalFieldBytes > dataEnd) break;
+    let fieldOffset = offset;
+    let msgTimestamp = null;
+    let msgDistanceM = null;
+    let msgSpeedMs = null;
+    let msgElapsedSec = null;
+    let msgManufacturer = null;
+    for (const f3 of def.fields) {
+      const rawVal = readUInt(buf, fieldOffset, f3.size, def.littleEndian);
+      fieldOffset += f3.size;
+      if (rawVal === null) continue;
+      if (f3.size === 1 && rawVal === 255) continue;
+      if (f3.size === 2 && rawVal === 65535) continue;
+      if (f3.size === 4 && rawVal === 4294967295) continue;
+      if (def.globalMesgNum === 0) {
+        if (f3.fieldDefNum === 1) msgManufacturer = rawVal;
+        if (f3.fieldDefNum === 4) msgTimestamp = rawVal;
+      } else if (def.globalMesgNum === 18) {
+        if (f3.fieldDefNum === 2) msgTimestamp = rawVal;
+        if (f3.fieldDefNum === 7 || f3.fieldDefNum === 8) msgElapsedSec = rawVal / 1e3;
+        if (f3.fieldDefNum === 9) msgDistanceM = rawVal / 100;
+        if (f3.fieldDefNum === 15 || f3.fieldDefNum === 125) msgSpeedMs = rawVal / 1e3;
+      } else if (def.globalMesgNum === 20) {
+        if (f3.fieldDefNum === 253) msgTimestamp = rawVal;
+        if (f3.fieldDefNum === 5) msgDistanceM = rawVal / 100;
+        if (f3.fieldDefNum === 6 || f3.fieldDefNum === 73) msgSpeedMs = rawVal / 1e3;
+      }
+    }
+    offset += totalFieldBytes;
+    if (msgManufacturer !== null && manufacturerNames[msgManufacturer]) {
+      hardwareBrand = `GPS 1Hz \u2022 ${manufacturerNames[msgManufacturer]}`;
+    }
+    if (msgTimestamp !== null && msgTimestamp > 1e7 && !sessionDate) {
+      const iso = new Date((FIT_EPOCH_UNIX_SECONDS + msgTimestamp) * 1e3).toISOString().slice(0, 10);
+      sessionDate = iso;
+    }
+    if (def.globalMesgNum === 18) {
+      if (msgElapsedSec && msgElapsedSec > sessionElapsedSec) sessionElapsedSec = msgElapsedSec;
+      if (msgDistanceM && msgDistanceM > sessionDistanceM) sessionDistanceM = msgDistanceM;
+      if (msgSpeedMs) {
+        const kmh = msgSpeedMs * 3.6;
+        if (kmh > sessionMaxSpeedKmh && kmh <= 45) sessionMaxSpeedKmh = kmh;
+      }
+    }
+    if (def.globalMesgNum === 20) {
+      recordCount += 1;
+      if (msgTimestamp !== null) {
+        if (firstRecordTs === null) firstRecordTs = msgTimestamp;
+        lastRecordTs = msgTimestamp;
+      }
+      if (msgDistanceM !== null) {
+        if (msgDistanceM > lastRecordDistanceM) lastRecordDistanceM = msgDistanceM;
+      }
+      let speedKmh = msgSpeedMs !== null && msgSpeedMs * 3.6 <= 45 ? msgSpeedMs * 3.6 : null;
+      if (speedKmh === null && msgDistanceM !== null && prevDistanceM !== null && msgTimestamp !== null && prevTimestamp !== null && msgTimestamp > prevTimestamp) {
+        const dt = msgTimestamp - prevTimestamp;
+        const dd = msgDistanceM - prevDistanceM;
+        if (dt > 0 && dt <= 10 && dd >= 0) {
+          const derived2 = dd / dt * 3.6;
+          if (derived2 <= 45) speedKmh = derived2;
+        }
+      }
+      if (speedKmh !== null) {
+        if (speedKmh > maxRecordSpeedKmh) maxRecordSpeedKmh = speedKmh;
+        const dt = msgTimestamp !== null && prevTimestamp !== null && msgTimestamp > prevTimestamp && msgTimestamp - prevTimestamp <= 10 ? msgTimestamp - prevTimestamp : 1;
+        const stepDist = msgDistanceM !== null && prevDistanceM !== null && msgDistanceM >= prevDistanceM ? msgDistanceM - prevDistanceM : speedKmh / 3.6 * dt;
+        if (speedKmh >= 19.8) {
+          hsrDistanceM += stepDist;
+        }
+        if (speedKmh >= sprintThresholdKmh) {
+          consecutiveAboveSprint += 1;
+          if (consecutiveAboveSprint >= 2 && !inSprintBout) {
+            sprintCount += 1;
+            inSprintBout = true;
+          }
+        } else {
+          consecutiveAboveSprint = 0;
+          inSprintBout = false;
+        }
+      }
+      if (msgTimestamp !== null) prevTimestamp = msgTimestamp;
+      if (msgDistanceM !== null) prevDistanceM = msgDistanceM;
+    }
+  }
+  const totalDistanceM = Number(Math.max(sessionDistanceM, lastRecordDistanceM).toFixed(0));
+  const rawDurationSec = sessionElapsedSec > 0 ? sessionElapsedSec : firstRecordTs !== null && lastRecordTs !== null && lastRecordTs > firstRecordTs ? lastRecordTs - firstRecordTs : recordCount;
+  const durationMinutes = Number(Math.max(1, rawDurationSec / 60).toFixed(1));
+  const maxSpeedKmh = Number(Math.max(sessionMaxSpeedKmh, maxRecordSpeedKmh).toFixed(1));
+  if (totalDistanceM <= 0 && maxSpeedKmh <= 0 && recordCount === 0) {
+    throw new ValidationError(
+      "Arquivo .FIT lido, por\xE9m nenhum registro de dist\xE2ncia ou velocidade GPS foi encontrado."
+    );
+  }
+  const metersPerMin = durationMinutes > 0 ? Number((totalDistanceM / durationMinutes).toFixed(1)) : 0;
+  const scaleTo90 = durationMinutes >= 15 ? 90 / durationMinutes : 1;
+  const hsrP90M = Number((hsrDistanceM * scaleTo90).toFixed(0));
+  const sprintsP90 = Number((sprintCount * scaleTo90).toFixed(0));
+  const highIntensityPct = totalDistanceM > 0 ? Number(Math.min(100, hsrDistanceM / totalDistanceM * 100).toFixed(1)) : 0;
+  return {
+    mode: "fit",
+    sensorMode: "1hz",
+    hardwareLabel: hardwareBrand,
+    originalFilename,
+    recordCount,
+    sessionDate,
+    durationMinutes,
+    totalDistanceM,
+    metersPerMin,
+    maxSpeedKmh,
+    hsrP90M,
+    sprintsP90,
+    highIntensityPct,
+    accelerationsP90: null,
+    decelerationsP90: null,
+    playerLoad: null
+  };
+}
+function suggestFieldForColumn(columnName) {
+  const norm = columnName.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (norm.includes("atleta") || norm.includes("athlete") || norm.includes("player_name") || norm === "nome") {
+    return "athlete_match";
+  }
+  if (norm === "data" || norm.includes("session_date") || norm.includes("date")) {
+    return "session_date";
+  }
+  if (norm.includes("evento") || norm.includes("session") || norm.includes("partida") || norm.includes("treino")) {
+    return "session_label";
+  }
+  if (norm.includes("durat") || norm.includes("duracao") || norm === "min" || norm.includes("minutes")) {
+    return "duration_minutes";
+  }
+  if (norm.includes("hsr") || norm.includes("high_speed") || norm.includes("alta_velocidade")) {
+    return "hsr_p90_m";
+  }
+  if (norm.includes("sprint")) {
+    return "sprints_p90";
+  }
+  if (norm.includes("max_speed") || norm.includes("vmax") || norm.includes("vel_max") || norm.includes("velocidade_max") || norm.includes("top_speed")) {
+    return "max_speed_kmh";
+  }
+  if (norm.includes("mpm") || norm.includes("m_min") || norm.includes("metros_min") || norm.includes("meters_per_min")) {
+    return "meters_per_min";
+  }
+  if (norm.includes("dist")) {
+    return "total_distance_m";
+  }
+  if (norm.includes("high_int") || norm.includes("alta_int") || norm === "hi_pct") {
+    return "high_intensity_pct";
+  }
+  if (norm.includes("desacel") || norm.includes("decel")) {
+    return "decelerations_p90";
+  }
+  if (norm.includes("acel") || norm.includes("accel") || norm.includes("acc_")) {
+    return "accelerations_p90";
+  }
+  if (norm.includes("load") || norm.includes("carga")) {
+    return "player_load";
+  }
+  return "ignore";
+}
+async function parsePhysicalUploadBuffer(buffer, originalFilename, sprintThresholdKmh = 25.2) {
+  const lower2 = originalFilename.toLowerCase();
+  if (lower2.endsWith(".fit")) {
+    return parseFitBinaryBuffer(buffer, originalFilename, sprintThresholdKmh);
+  }
+  if (lower2.endsWith(".csv") || lower2.endsWith(".xlsx")) {
+    const sourceFormat = lower2.endsWith(".xlsx") ? "xlsx" : "csv";
+    const parsedRows = await parseSpreadsheetBuffer(buffer, originalFilename);
+    if (parsedRows.length === 0) {
+      throw new ValidationError("A planilha enviada n\xE3o possui linhas de dados preenchidas.");
+    }
+    const firstRaw = parsedRows[0].raw;
+    const colNames = Object.keys(firstRaw).filter((k) => k.trim().length > 0);
+    if (colNames.length === 0) {
+      throw new ValidationError("Nenhuma coluna identificada na primeira linha da planilha.");
+    }
+    const columns = colNames.map((columnName) => ({
+      columnName,
+      sampleValue: firstRaw[columnName] !== null && firstRaw[columnName] !== void 0 ? String(firstRaw[columnName]) : null,
+      suggestedField: suggestFieldForColumn(columnName)
+    }));
+    const rows = parsedRows.slice(0, 150).map((r2) => {
+      const out = {};
+      for (const col of colNames) {
+        const val = r2.raw[col];
+        out[col] = val !== null && val !== void 0 ? String(val) : null;
+      }
+      return out;
+    });
+    return {
+      mode: "spreadsheet",
+      sensorMode: "10hz",
+      hardwareLabel: `GPS 10Hz+ \u2022 ${sourceFormat.toUpperCase()}`,
+      originalFilename,
+      sourceFormat,
+      rowCount: rows.length,
+      columns,
+      rows
+    };
+  }
+  throw new ValidationError("Formato n\xE3o suportado. Envie arquivos .FIT, .CSV ou .XLSX.");
+}
+
+// server/controllers/physicalController.ts
+async function getPhysicalOverviewHandler(req, res, next) {
+  try {
+    if (!req.authUser || !req.clubContext) throw new UnauthorizedError();
+    const isOnlyGuardian = req.clubContext.roles.length === 1 && req.clubContext.roles[0] === "responsavel_legal";
+    const overview = await getPhysicalSquadOverview(req.clubContext.clubId, {
+      categoryId: req.query.categoryId,
+      positionGroup: req.query.positionGroup,
+      sessionType: req.query.sessionType,
+      scopedCategoryIds: req.clubContext.scopedCategoryIds,
+      guardianUserId: isOnlyGuardian ? req.authUser.id : void 0
+    });
+    res.json(overview);
+  } catch (err) {
+    next(err);
+  }
+}
+async function getPhysicalReferencesHandler(req, res, next) {
+  try {
+    if (!req.authUser || !req.clubContext) throw new UnauthorizedError();
+    const result = await getPhysicalReferencesForClub(req.clubContext.clubId);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+async function upsertPhysicalReferenceHandler(req, res, next) {
+  try {
+    if (!req.authUser || !req.clubContext) throw new UnauthorizedError();
+    const saved = await upsertPhysicalReferenceForClub({
+      clubId: req.clubContext.clubId,
+      categoryKey: req.body.categoryKey,
+      sprintThresholdKmh: req.body.sprintThresholdKmh,
+      matrix: req.body.matrix,
+      updatedByUserId: req.authUser.id
+    });
+    await recordAuditTrail(req, {
+      action: "UPDATE",
+      resourceTable: "physical_reference_matrices",
+      changesJson: {
+        categoryKey: saved.categoryKey,
+        sprintThresholdKmh: saved.sprintThresholdKmh
+      }
+    });
+    res.json(saved);
+  } catch (err) {
+    next(err);
+  }
+}
+async function getAthletePhysicalAnalysisHandler(req, res, next) {
+  try {
+    if (!req.authUser || !req.clubContext) throw new UnauthorizedError();
+    const data = await getAthletePhysicalAnalysis(
+      req.clubContext.clubId,
+      req.params.athleteId,
+      {
+        sessionType: req.query.sessionType,
+        limit: req.query.limit ? Number(req.query.limit) : void 0
+      }
+    );
+    await recordAuditTrail(req, {
+      action: "READ",
+      resourceTable: "physical_telemetry_sessions",
+      athleteId: req.params.athleteId
+    });
+    res.json(data);
+  } catch (err) {
+    next(err);
+  }
+}
+async function parsePhysicalFileHandler(req, res, next) {
+  try {
+    if (!req.authUser || !req.clubContext) throw new UnauthorizedError();
+    if (!req.file) {
+      throw new ValidationError("Selecione um arquivo .FIT, .CSV ou .XLSX para processamento.");
+    }
+    const thresholdRaw = Number(req.body?.sprintThresholdKmh);
+    const sprintThresholdKmh = Number.isFinite(thresholdRaw) && thresholdRaw >= 12 && thresholdRaw <= 42 ? thresholdRaw : 25.2;
+    const parsed2 = await parsePhysicalUploadBuffer(
+      req.file.buffer,
+      req.file.originalname,
+      sprintThresholdKmh
+    );
+    res.json(parsed2);
+  } catch (err) {
+    next(err);
+  }
+}
+async function createPhysicalSessionsHandler(req, res, next) {
+  try {
+    if (!req.authUser || !req.clubContext) throw new UnauthorizedError();
+    const sessionsInput = req.body.sessions;
+    for (const item of sessionsInput) {
+      const ath = await findAthleteById(item.athleteId, req.clubContext.clubId);
+      if (!ath) {
+        throw new ValidationError("Atleta informado n\xE3o pertence ao clube ativo.");
+      }
+    }
+    const created = await createPhysicalSessionsBatch({
+      clubId: req.clubContext.clubId,
+      createdByUserId: req.authUser.id,
+      scopedCategoryIds: req.clubContext.scopedCategoryIds,
+      sessions: sessionsInput
+    });
+    await recordAuditTrail(req, {
+      action: "IMPORT",
+      resourceTable: "physical_telemetry_sessions",
+      resourceId: created[0]?.id ?? null,
+      athleteId: created.length === 1 ? created[0].athleteId : null,
+      changesJson: {
+        sessionsInserted: created.length,
+        sourceFormat: created[0]?.sourceFormat ?? null
+      }
+    });
+    res.status(201).json({
+      insertedCount: created.length,
+      sessions: created
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+async function deletePhysicalSessionHandler(req, res, next) {
+  try {
+    if (!req.authUser || !req.clubContext) throw new UnauthorizedError();
+    const deleted = await deletePhysicalSession(
+      req.clubContext.clubId,
+      req.params.sessionId,
+      req.clubContext.scopedCategoryIds
+    );
+    await recordAuditTrail(req, {
+      action: "DELETE",
+      resourceTable: "physical_telemetry_sessions",
+      resourceId: deleted.id,
+      athleteId: deleted.athleteId
+    });
+    res.json({ deleted: true, id: deleted.id });
+  } catch (err) {
+    next(err);
+  }
+}
+
 // server/repositories/scheduleRepository.ts
 var tableReadyPromise = null;
 async function ensureScheduleTableReady() {
@@ -188522,6 +189754,23 @@ var uploadSpreadsheet = (0, import_multer2.default)({
     cb(null, true);
   }
 });
+var uploadPhysicalGps = (0, import_multer2.default)({
+  storage: import_multer2.default.memoryStorage(),
+  limits: {
+    fileSize: 10 * 1024 * 1024,
+    // 10 MB
+    files: 1
+  },
+  fileFilter: (_req, file2, cb) => {
+    const lower2 = file2.originalname.toLowerCase();
+    const validExt = lower2.endsWith(".fit") || lower2.endsWith(".csv") || lower2.endsWith(".xlsx");
+    if (!validExt) {
+      cb(new ValidationError("Envie apenas arquivos GPS nos formatos .fit, .csv ou .xlsx."));
+      return;
+    }
+    cb(null, true);
+  }
+});
 var ALLOWED_IMAGE_MIMES = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/jpg", "image/webp"]);
 var uploadImage = (0, import_multer2.default)({
   storage: import_multer2.default.memoryStorage(),
@@ -188659,6 +189908,42 @@ apiRouter.delete(
   requireRoles("coordenador_tecnico", "diretor", "scout_analista", "medico_fisiologia"),
   validateRequest({ params: uuidParamSchema("eventId") }),
   deleteScheduleEventHandler
+);
+apiRouter.get(
+  "/physical/overview",
+  validateRequest({ query: physicalOverviewQuerySchema }),
+  getPhysicalOverviewHandler
+);
+apiRouter.get("/physical/references", getPhysicalReferencesHandler);
+apiRouter.put(
+  "/physical/references",
+  requireRoles("coordenador_tecnico", "diretor", "scout_analista", "medico_fisiologia"),
+  validateRequest({ body: upsertPhysicalReferenceSchema }),
+  upsertPhysicalReferenceHandler
+);
+apiRouter.post(
+  "/physical/parse-file",
+  requireRoles("coordenador_tecnico", "diretor", "scout_analista", "medico_fisiologia"),
+  uploadPhysicalGps.single("file"),
+  parsePhysicalFileHandler
+);
+apiRouter.post(
+  "/physical/sessions",
+  requireRoles("coordenador_tecnico", "diretor", "scout_analista", "medico_fisiologia"),
+  validateRequest({ body: createPhysicalSessionsBatchSchema }),
+  createPhysicalSessionsHandler
+);
+apiRouter.get(
+  "/physical/athletes/:athleteId",
+  validateRequest({ params: athleteIdParamSchema, query: athletePhysicalAnalysisQuerySchema }),
+  requireAthleteAccess({ lgpdScope: "scope_sport_analytics" }),
+  getAthletePhysicalAnalysisHandler
+);
+apiRouter.delete(
+  "/physical/sessions/:sessionId",
+  requireRoles("coordenador_tecnico", "diretor", "scout_analista", "medico_fisiologia"),
+  validateRequest({ params: uuidParamSchema("sessionId") }),
+  deletePhysicalSessionHandler
 );
 apiRouter.get(
   "/athletes",
