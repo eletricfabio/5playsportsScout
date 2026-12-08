@@ -1,0 +1,705 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>5playsports Scoult — Agenda de Eventos e Treinos</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'header-dark': '#111827',
+        'on-header-dark': '#FFFFFF',
+        'gold-accent': '#F2C811',
+        'on-gold-accent': '#111827',
+        'gold-soft': '#FFF0C7',
+        'on-gold-soft': '#3B2F00',
+        'canvas-bg': '#F3F4F6',
+        'on-canvas-bg': '#111827',
+        'card-surface': '#FFFFFF',
+        'on-card-surface': '#111827',
+        'surface-subtle': '#F0F1F3',
+        'on-surface-subtle': '#191C1E',
+        'border-subtle': '#E1E2E4',
+        'border-strong': '#C5C6C8',
+        'text-secondary': '#444749',
+        'text-muted': '#5C5F60',
+        'pitch-turf': '#15803D',
+        'on-pitch-turf': '#FFFFFF',
+        'pitch-light': '#228844',
+        'success': '#006D30',
+        'on-success': '#FFFFFF',
+        'warning': '#D97706',
+        'on-warning': '#2A2A2A',
+        'warning-bg': '#FFEDE3',
+        'on-warning-bg': '#4D2600',
+        'danger': '#BF0715',
+        'on-danger': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '20px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Archivo"', 'sans-serif'],
+        'headline': ['"Archivo"', 'sans-serif'],
+        'title': ['"Archivo"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Lato"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&amp;family=Lato:wght@400;700&amp;family=Source+Code+Pro:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-canvas-bg text-on-canvas-bg font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Executive Dark Header (#111827) with Gold Accent (#F2C811) -->
+    <header class="bg-header-dark text-on-header-dark border-b-4 border-gold-accent sticky top-0 z-30">
+      <div class="max-w-7xl mx-auto px-gutter-xl py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-md">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrD32csXDxdRdhDyNuK_HUrhzoNYcRzAz7HGiru7RYiUn52V-5f5qopR-Nc7Bh0msonXJFF9Z3drodllen7EKI-lZm-H_mQAI_94z03yI127UwR0fC7Y9I-qLv_opW2ThCNpGI_y_BlaQGPfbFGVtGDYMyyQ1QZltgfthlaE_o42IxZLxxEC4Ppf1d2JKSJFBhoOGdxsdKc4EUcHYFg2tARG4QDK_UUbzZBytUUZD90JZKI75aXDLfdZIHI" alt="5playsports" class="w-10 h-10 rounded object-cover border border-border-strong shrink-0">
+          <div class="flex flex-col">
+            <div class="flex items-center gap-gutter-sm">
+              <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-header-dark">5playsports Scoult</span>
+              <span class="px-gutter-sm py-gutter-xs rounded-full bg-gold-accent text-on-gold-accent font-label text-label-sm">
+                <span data-design-text-token="label-sm">POWER BI SCOUT</span>
+              </span>
+            </div>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-border-strong">Agenda Semanal · Eventos, Jogos Oficiais &amp; Treinos</span>
+          </div>
+        </div>
+
+        <nav aria-label="Navegação principal" class="hidden md:flex items-center gap-gutter-xl">
+          <a href="../elenco-visao-geral-desktop/ElencoVisaoGeralDesktop.html" class="py-gutter-xs font-label text-label-lg text-border-strong hover:text-on-header-dark">
+            <span data-design-text-token="label-lg">Elenco</span>
+          </a>
+          <a href="../perfil-atleta-desktop/PerfilAtletaDesktop.html" class="py-gutter-xs font-label text-label-lg text-border-strong hover:text-on-header-dark">
+            <span data-design-text-token="label-lg">Perfil &amp; Maturação</span>
+          </a>
+          <a href="../scout-partidas-desktop/ScoutPartidasDesktop.html" class="py-gutter-xs font-label text-label-lg text-border-strong hover:text-on-header-dark">
+            <span data-design-text-token="label-lg">Scout &amp; Partidas</span>
+          </a>
+          <a href="#agenda" class="py-gutter-xs font-label text-label-lg text-gold-accent border-b-2 border-gold-accent">
+            <span data-design-text-token="label-lg">Agenda</span>
+          </a>
+        </nav>
+
+        <div class="flex items-center gap-gutter-sm">
+          <span class="hidden sm:inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-surface-subtle text-on-surface-subtle font-mono text-mono-sm tabular-nums">
+            <span class="material-symbols-outlined text-title-sm" aria-hidden="true">calendar_month</span>
+            <span data-design-text-token="mono-sm">OUT 2026</span>
+          </span>
+          
+        </div>
+      </div>
+    </header>
+
+    <main id="agenda" class="flex-1 max-w-7xl w-full mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl flex flex-col gap-gutter-lg">
+
+      <!-- KPI Summary Strip -->
+      <section aria-label="Resumo da semana" class="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md">
+        <article class="bg-card-surface border border-border-subtle rounded-md p-gutter-lg shadow-sm flex flex-col gap-gutter-xs">
+          <span class="font-label text-label-sm text-text-muted uppercase">Treinos na Semana</span>
+          <span class="font-headline text-headline-lg text-on-card-surface tabular-nums">12</span>
+          <span class="font-body text-body-sm text-success">Sub-11, Sub-13 e Sub-15</span>
+        </article>
+        <article class="bg-gold-soft border border-gold-accent rounded-md p-gutter-lg shadow-sm flex flex-col gap-gutter-xs">
+          <span class="font-label text-label-sm text-on-gold-soft uppercase">Jogos Oficiais</span>
+          <span class="font-headline text-headline-lg text-on-gold-soft tabular-nums">3</span>
+          <span class="font-body text-body-sm text-on-gold-soft">Copa Metropolitana · FDS</span>
+        </article>
+        <article class="bg-card-surface border border-border-subtle rounded-md p-gutter-lg shadow-sm flex flex-col gap-gutter-xs">
+          <span class="font-label text-label-sm text-text-muted uppercase">Avaliações Clínicas</span>
+          <span class="font-headline text-headline-lg text-on-card-surface tabular-nums">2</span>
+          <span class="font-body text-body-sm text-on-warning-bg">Bioimpedância &amp; Escanometria</span>
+        </article>
+        <article class="bg-card-surface border border-border-subtle rounded-md p-gutter-lg shadow-sm flex flex-col gap-gutter-xs">
+          <span class="font-label text-label-sm text-text-muted uppercase">Presença Média</span>
+          <span class="font-headline text-headline-lg text-success tabular-nums">96%</span>
+          <span class="font-body text-body-sm text-text-muted">46 de 48 atletas ativos</span>
+        </article>
+      </section>
+
+      <!-- Interactive Filter Bar -->
+      <section aria-label="Filtros da agenda" class="bg-card-surface border border-border-subtle rounded-md p-gutter-md shadow-sm flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex flex-wrap items-center gap-gutter-xs" role="group" aria-label="Filtrar por tipo de evento">
+          <button type="button" data-type="all" class="type-pill px-gutter-sm py-gutter-xs rounded bg-header-dark text-on-header-dark font-label text-label-sm transition-colors duration-state-change">Todos</button>
+          <button type="button" data-type="treino" class="type-pill px-gutter-sm py-gutter-xs rounded bg-surface-subtle text-text-secondary hover:bg-border-subtle font-label text-label-sm transition-colors duration-state-change">Treinos</button>
+          <button type="button" data-type="jogo" class="type-pill px-gutter-sm py-gutter-xs rounded bg-surface-subtle text-text-secondary hover:bg-border-subtle font-label text-label-sm transition-colors duration-state-change">Jogos</button>
+          <button type="button" data-type="avaliacao" class="type-pill px-gutter-sm py-gutter-xs rounded bg-surface-subtle text-text-secondary hover:bg-border-subtle font-label text-label-sm transition-colors duration-state-change">Avaliações</button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-gutter-xs" role="group" aria-label="Filtrar por categoria">
+          <button type="button" data-cat="all" class="cat-pill px-gutter-sm py-gutter-xs rounded-full bg-gold-accent text-on-gold-accent font-label text-label-sm transition-colors duration-state-change">Todas</button>
+          <button type="button" data-cat="Sub-11" class="cat-pill px-gutter-sm py-gutter-xs rounded-full bg-surface-subtle text-text-secondary hover:bg-border-subtle font-label text-label-sm transition-colors duration-state-change">Sub-11</button>
+          <button type="button" data-cat="Sub-13" class="cat-pill px-gutter-sm py-gutter-xs rounded-full bg-surface-subtle text-text-secondary hover:bg-border-subtle font-label text-label-sm transition-colors duration-state-change">Sub-13</button>
+          <button type="button" data-cat="Sub-15" class="cat-pill px-gutter-sm py-gutter-xs rounded-full bg-surface-subtle text-text-secondary hover:bg-border-subtle font-label text-label-sm transition-colors duration-state-change">Sub-15</button>
+        </div>
+      </section>
+
+      <!-- Main 12-Col Schedule Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+
+        <!-- Left 8 Cols: Weekly Schedule & Timeline -->
+        <section class="lg:col-span-8 bg-card-surface border border-border-subtle rounded-md p-gutter-xl shadow-sm flex flex-col gap-gutter-md">
+          <header class="border-b border-border-subtle pb-gutter-sm flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-card-surface">Programação Semanal · 19 a 25 de Outubro</h1>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-text-muted">Horários, campos de treinamento, avaliações médicas e jogos oficiais</p>
+            </div>
+            <div class="flex items-center gap-gutter-sm">
+              <button type="button" data-day="all" class="day-pill px-gutter-sm py-gutter-xs rounded bg-gold-soft text-on-gold-soft font-label text-label-sm">Ver semana toda</button>
+              <button id="btn-new-event" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-header-dark text-on-header-dark font-label text-label-sm hover:opacity-90">
+                <span class="material-symbols-outlined text-title-sm" aria-hidden="true">add</span>
+                <span>Novo Evento</span>
+              </button>
+            </div>
+          </header>
+
+          <!-- 7-Day Selector Strip -->
+          <div class="grid grid-cols-7 gap-gutter-xs text-center" role="group" aria-label="Selecionar dia da semana">
+            <button type="button" data-day="19" class="day-pill py-gutter-sm rounded border border-border-subtle bg-surface-subtle hover:bg-border-subtle">
+              <span class="font-label text-label-sm text-text-muted block">SEG</span>
+              <span class="font-headline text-headline-md text-on-card-surface tabular-nums">19</span>
+            </button>
+            <button type="button" data-day="20" class="day-pill py-gutter-sm rounded border border-border-subtle bg-surface-subtle hover:bg-border-subtle">
+              <span class="font-label text-label-sm text-text-muted block">TER</span>
+              <span class="font-headline text-headline-md text-on-card-surface tabular-nums">20</span>
+            </button>
+            <button type="button" data-day="21" class="day-pill py-gutter-sm rounded border border-border-subtle bg-surface-subtle hover:bg-border-subtle">
+              <span class="font-label text-label-sm text-text-muted block">QUA</span>
+              <span class="font-headline text-headline-md text-on-card-surface tabular-nums">21</span>
+            </button>
+            <button type="button" data-day="22" class="day-pill py-gutter-sm rounded border border-border-subtle bg-surface-subtle hover:bg-border-subtle">
+              <span class="font-label text-label-sm text-text-muted block">QUI</span>
+              <span class="font-headline text-headline-md text-on-card-surface tabular-nums">22</span>
+            </button>
+            <button type="button" data-day="23" class="day-pill py-gutter-sm rounded border border-border-subtle bg-surface-subtle hover:bg-border-subtle">
+              <span class="font-label text-label-sm text-text-muted block">SEX</span>
+              <span class="font-headline text-headline-md text-on-card-surface tabular-nums">23</span>
+            </button>
+            <button type="button" data-day="24" class="day-pill py-gutter-sm rounded border-2 border-gold-accent bg-gold-soft">
+              <span class="font-label text-label-sm text-on-gold-soft block">SÁB</span>
+              <span class="font-headline text-headline-md text-on-gold-soft tabular-nums">24</span>
+            </button>
+            <button type="button" data-day="25" class="day-pill py-gutter-sm rounded border border-border-subtle bg-surface-subtle hover:bg-border-subtle">
+              <span class="font-label text-label-sm text-text-muted block">DOM</span>
+              <span class="font-headline text-headline-md text-on-card-surface tabular-nums">25</span>
+            </button>
+          </div>
+
+          <!-- Event List -->
+          <div id="event-list" class="flex flex-col gap-gutter-sm pt-gutter-xs">
+
+            <!-- Event 1 -->
+            <article data-type="treino" data-cat="Sub-11" data-day="19" data-time="14:30" data-title="Finalização Rápida &amp; Duelos 1x1" data-place="Campo 01 (CT 5Play) · Prof. Ricardo Lima" class="event-item p-gutter-md rounded-md border border-border-subtle bg-card-surface flex flex-wrap items-center justify-between gap-gutter-md">
+              <div class="flex items-center gap-gutter-md">
+                <div class="w-24 shrink-0 text-center bg-surface-subtle rounded p-gutter-xs">
+                  <span class="ev-day font-label text-label-sm text-text-muted block">SEG 19/10</span>
+                  <span class="ev-time font-mono text-mono-sm text-on-card-surface tabular-nums">14:30</span>
+                </div>
+                <div>
+                  <div class="flex flex-wrap items-center gap-gutter-xs">
+                    <span class="ev-type-badge px-gutter-sm py-0.5 rounded-full bg-pitch-turf text-on-pitch-turf font-label text-label-sm">Treino Técnico</span>
+                    <span class="ev-cat-badge px-gutter-xs py-0.5 rounded bg-surface-subtle text-on-surface-subtle font-label text-label-sm">Sub-11</span>
+                  </div>
+                  <h2 data-design-text-token="title-sm" class="ev-title font-title text-title-sm text-on-card-surface pt-gutter-xs">Finalização Rápida &amp; Duelos 1x1</h2>
+                  <span class="ev-place font-body text-body-sm text-text-muted">Campo 01 (CT 5Play) · Prof. Ricardo Lima</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-gutter-xs">
+                <span class="px-gutter-sm py-0.5 rounded-full bg-success text-on-success font-label text-label-sm tabular-nums">18/18 atletas</span>
+                <button type="button" aria-label="Editar evento" class="btn-edit p-gutter-xs rounded bg-surface-subtle text-on-surface-subtle hover:bg-border-subtle">
+                  <span class="material-symbols-outlined text-title-sm" aria-hidden="true">edit</span>
+                </button>
+                <button type="button" aria-label="Excluir evento" class="btn-delete p-gutter-xs rounded bg-surface-subtle text-danger hover:bg-border-subtle">
+                  <span class="material-symbols-outlined text-title-sm" aria-hidden="true">delete</span>
+                </button>
+              </div>
+            </article>
+
+            <!-- Event 2 -->
+            <article data-type="treino" data-cat="Sub-13" data-day="20" data-time="15:00" data-title="Compactação Defensiva &amp; Saída de Bola" data-place="Campo 02 (CT 5Play) · Prof. André Souza" class="event-item p-gutter-md rounded-md border border-border-subtle bg-card-surface flex flex-wrap items-center justify-between gap-gutter-md">
+              <div class="flex items-center gap-gutter-md">
+                <div class="w-24 shrink-0 text-center bg-surface-subtle rounded p-gutter-xs">
+                  <span class="ev-day font-label text-label-sm text-text-muted block">TER 20/10</span>
+                  <span class="ev-time font-mono text-mono-sm text-on-card-surface tabular-nums">15:00</span>
+                </div>
+                <div>
+                  <div class="flex flex-wrap items-center gap-gutter-xs">
+                    <span class="ev-type-badge px-gutter-sm py-0.5 rounded-full bg-header-dark text-on-header-dark font-label text-label-sm">Treino Tático</span>
+                    <span class="ev-cat-badge px-gutter-xs py-0.5 rounded bg-surface-subtle text-on-surface-subtle font-label text-label-sm">Sub-13</span>
+                  </div>
+                  <h2 data-design-text-token="title-sm" class="ev-title font-title text-title-sm text-on-card-surface pt-gutter-xs">Compactação Defensiva &amp; Saída de Bola</h2>
+                  <span class="ev-place font-body text-body-sm text-text-muted">Campo 02 (CT 5Play) · Prof. André Souza</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-gutter-xs">
+                <span class="px-gutter-sm py-0.5 rounded-full bg-success text-on-success font-label text-label-sm tabular-nums">20/20 atletas</span>
+                <button type="button" aria-label="Editar evento" class="btn-edit p-gutter-xs rounded bg-surface-subtle text-on-surface-subtle hover:bg-border-subtle">
+                  <span class="material-symbols-outlined text-title-sm" aria-hidden="true">edit</span>
+                </button>
+                <button type="button" aria-label="Excluir evento" class="btn-delete p-gutter-xs rounded bg-surface-subtle text-danger hover:bg-border-subtle">
+                  <span class="material-symbols-outlined text-title-sm" aria-hidden="true">delete</span>
+                </button>
+              </div>
+            </article>
+
+            <!-- Event 3 -->
+            <article data-type="avaliacao" data-cat="Sub-11" data-day="22" data-time="08:00" data-title="Coleta InBody 770 &amp; Dobras Cutâneas" data-place="Sala Médica · Dra. Camila Rocha (Jejum 4h)" class="event-item p-gutter-md rounded-md border border-border-subtle bg-card-surface flex flex-wrap items-center justify-between gap-gutter-md">
+              <div class="flex items-center gap-gutter-md">
+                <div class="w-24 shrink-0 text-center bg-warning-bg rounded p-gutter-xs">
+                  <span class="ev-day font-label text-label-sm text-on-warning-bg block">QUI 22/10</span>
+                  <span class="ev-time font-mono text-mono-sm text-on-warning-bg tabular-nums">08:00</span>
+                </div>
+                <div>
+                  <div class="flex flex-wrap items-center gap-gutter-xs">
+                    <span class="ev-type-badge px-gutter-sm py-0.5 rounded-full bg-warning-bg text-on-warning-bg font-label text-label-sm">Bioimpedância Q4</span>
+                    <span class="ev-cat-badge px-gutter-xs py-0.5 rounded bg-surface-subtle text-on-surface-subtle font-label text-label-sm">Sub-11</span>
+                  </div>
+                  <h2 data-design-text-token="title-sm" class="ev-title font-title text-title-sm text-on-card-surface pt-gutter-xs">Coleta InBody 770 &amp; Dobras Cutâneas</h2>
+                  <span class="ev-place font-body text-body-sm text-text-muted">Sala Médica · Dra. Camila Rocha (Jejum 4h)</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-gutter-xs">
+                <a href="../bioimpedancia-anamnese-desktop/BioimpedanciaAnamneseDesktop.html" class="px-gutter-sm py-gutter-xs rounded bg-surface-subtle text-on-surface-subtle border border-border-strong font-label text-label-sm hover:bg-border-subtle">Ver fichas</a>
+                <button type="button" aria-label="Editar evento" class="btn-edit p-gutter-xs rounded bg-surface-subtle text-on-surface-subtle hover:bg-border-subtle">
+                  <span class="material-symbols-outlined text-title-sm" aria-hidden="true">edit</span>
+                </button>
+                <button type="button" aria-label="Excluir evento" class="btn-delete p-gutter-xs rounded bg-surface-subtle text-danger hover:bg-border-subtle">
+                  <span class="material-symbols-outlined text-title-sm" aria-hidden="true">delete</span>
+                </button>
+              </div>
+            </article>
+
+            <!-- Event 4 -->
+            <article data-type="treino" data-cat="Sub-15" data-day="23" data-time="16:00" data-title="Apronto Pré-Jogo &amp; Escanteios Ofensivos" data-place="Campo Principal · Comissão Técnica" class="event-item p-gutter-md rounded-md border border-border-subtle bg-card-surface flex flex-wrap items-center justify-between gap-gutter-md">
+              <div class="flex items-center gap-gutter-md">
+                <div class="w-24 shrink-0 text-center bg-surface-subtle rounded p-gutter-xs">
+                  <span class="ev-day font-label text-label-sm text-text-muted block">SEX 23/10</span>
+                  <span class="ev-time font-mono text-mono-sm text-on-card-surface tabular-nums">16:00</span>
+                </div>
+                <div>
+                  <div class="flex flex-wrap items-center gap-gutter-xs">
+                    <span class="ev-type-badge px-gutter-sm py-0.5 rounded-full bg-pitch-turf text-on-pitch-turf font-label text-label-sm">Bola Parada</span>
+                    <span class="ev-cat-badge px-gutter-xs py-0.5 rounded bg-surface-subtle text-on-surface-subtle font-label text-label-sm">Sub-15</span>
+                  </div>
+                  <h2 data-design-text-token="title-sm" class="ev-title font-title text-title-sm text-on-card-surface pt-gutter-xs">Apronto Pré-Jogo &amp; Escanteios Ofensivos</h2>
+                  <span class="ev-place font-body text-body-sm text-text-muted">Campo Principal · Comissão Técnica</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-gutter-xs">
+                <span class="px-gutter-sm py-0.5 rounded-full bg-success text-on-success font-label text-label-sm tabular-nums">22/22 atletas</span>
+                <button type="button" aria-label="Editar evento" class="btn-edit p-gutter-xs rounded bg-surface-subtle text-on-surface-subtle hover:bg-border-subtle">
+                  <span class="material-symbols-outlined text-title-sm" aria-hidden="true">edit</span>
+                </button>
+                <button type="button" aria-label="Excluir evento" class="btn-delete p-gutter-xs rounded bg-surface-subtle text-danger hover:bg-border-subtle">
+                  <span class="material-symbols-outlined text-title-sm" aria-hidden="true">delete</span>
+                </button>
+              </div>
+            </article>
+
+            <!-- Event 5 (Featured Match) -->
+            <article data-type="jogo" data-cat="Sub-11" data-day="24" data-time="09:30" data-title="5Play Base Sub-11 vs EC Bahia" data-place="Estádio Metropolitano · Campo B · Chegada 08:30" class="event-item p-gutter-md rounded-md border-2 border-gold-accent bg-gold-soft flex flex-wrap items-center justify-between gap-gutter-md">
+              <div class="flex items-center gap-gutter-md">
+                <div class="w-24 shrink-0 text-center bg-header-dark rounded p-gutter-xs">
+                  <span class="ev-day font-label text-label-sm text-gold-accent block">SÁB 24/10</span>
+                  <span class="ev-time font-mono text-mono-sm text-on-header-dark tabular-nums">09:30</span>
+                </div>
+                <div>
+                  <div class="flex flex-wrap items-center gap-gutter-xs">
+                    <span class="ev-type-badge px-gutter-sm py-0.5 rounded-full bg-gold-accent text-on-gold-accent font-label text-label-sm">Jogo Oficial</span>
+                    <span class="ev-cat-badge px-gutter-xs py-0.5 rounded bg-card-surface text-on-card-surface font-label text-label-sm">Sub-11 · Semifinal</span>
+                  </div>
+                  <h2 data-design-text-token="title-sm" class="ev-title font-title text-title-sm text-on-gold-soft pt-gutter-xs">5Play Base Sub-11 vs EC Bahia</h2>
+                  <span class="ev-place font-body text-body-sm text-on-gold-soft">Estádio Metropolitano · Campo B · Chegada 08:30</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-gutter-xs">
+                <span class="px-gutter-sm py-0.5 rounded-full bg-header-dark text-gold-accent font-label text-label-sm">Convocação ativa</span>
+                <button type="button" aria-label="Editar evento" class="btn-edit p-gutter-xs rounded bg-card-surface text-on-card-surface hover:bg-border-subtle">
+                  <span class="material-symbols-outlined text-title-sm" aria-hidden="true">edit</span>
+                </button>
+                <button type="button" aria-label="Excluir evento" class="btn-delete p-gutter-xs rounded bg-card-surface text-danger hover:bg-border-subtle">
+                  <span class="material-symbols-outlined text-title-sm" aria-hidden="true">delete</span>
+                </button>
+              </div>
+            </article>
+
+            <!-- Event 6 -->
+            <article data-type="jogo" data-cat="Sub-13" data-day="25" data-time="10:00" data-title="5Play Base Sub-13 vs Vitória" data-place="CT Pituaçu · Copa Metropolitana" class="event-item p-gutter-md rounded-md border border-border-subtle bg-card-surface flex flex-wrap items-center justify-between gap-gutter-md">
+              <div class="flex items-center gap-gutter-md">
+                <div class="w-24 shrink-0 text-center bg-surface-subtle rounded p-gutter-xs">
+                  <span class="ev-day font-label text-label-sm text-text-muted block">DOM 25/10</span>
+                  <span class="ev-time font-mono text-mono-sm text-on-card-surface tabular-nums">10:00</span>
+                </div>
+                <div>
+                  <div class="flex flex-wrap items-center gap-gutter-xs">
+                    <span class="ev-type-badge px-gutter-sm py-0.5 rounded-full bg-gold-accent text-on-gold-accent font-label text-label-sm">Jogo Oficial</span>
+                    <span class="ev-cat-badge px-gutter-xs py-0.5 rounded bg-surface-subtle text-on-surface-subtle font-label text-label-sm">Sub-13</span>
+                  </div>
+                  <h2 data-design-text-token="title-sm" class="ev-title font-title text-title-sm text-on-card-surface pt-gutter-xs">5Play Base Sub-13 vs Vitória</h2>
+                  <span class="ev-place font-body text-body-sm text-text-muted">CT Pituaçu · Copa Metropolitana</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-gutter-xs">
+                <span class="px-gutter-sm py-0.5 rounded-full bg-surface-subtle text-on-surface-subtle font-label text-label-sm">Confirmado</span>
+                <button type="button" aria-label="Editar evento" class="btn-edit p-gutter-xs rounded bg-surface-subtle text-on-surface-subtle hover:bg-border-subtle">
+                  <span class="material-symbols-outlined text-title-sm" aria-hidden="true">edit</span>
+                </button>
+                <button type="button" aria-label="Excluir evento" class="btn-delete p-gutter-xs rounded bg-surface-subtle text-danger hover:bg-border-subtle">
+                  <span class="material-symbols-outlined text-title-sm" aria-hidden="true">delete</span>
+                </button>
+              </div>
+            </article>
+
+          </div>
+        </section>
+
+        <!-- Right 4 Cols: Featured Next Match & Clinical Alerts -->
+        <aside class="lg:col-span-4 flex flex-col gap-gutter-lg">
+
+          <!-- Next Official Match Highlight Card -->
+          <article class="bg-header-dark text-on-header-dark border-2 border-gold-accent rounded-md p-gutter-xl shadow-md flex flex-col gap-gutter-md">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <span class="px-gutter-sm py-0.5 rounded-full bg-gold-accent text-on-gold-accent font-label text-label-sm">PRÓXIMO JOGO</span>
+              <span class="font-mono text-mono-sm text-gold-accent tabular-nums">SÁB · 09:30</span>
+            </div>
+
+            <div>
+              <span class="font-label text-label-sm text-border-strong uppercase block">Copa Metropolitana · Semifinal</span>
+              <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-header-dark pt-gutter-xs">5Play Base vs EC Bahia</h2>
+              <p class="font-body text-body-sm text-border-strong pt-gutter-xs">Estádio Metropolitano · Campo B</p>
+            </div>
+
+            <div class="p-gutter-sm rounded bg-gold-soft flex items-center gap-gutter-sm">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrD2gv9cuiJiY3Bn0o5OsQPsZ4Ch_E9l4bROynzdr8PY4edUrOg_AInnxizOUl4rzWQf_Nfj3H25lHfjuw7r_PZToNkMwsIEHCri3higjsDARSi5oTLGbs-JMZ0BrEQQlaB3a8E7-5n_lbV4VhFgjGWkSj-c3BNTtGyf85Bx3nrBxsjjWAdG8KJ5lb6Rets_OsIs1MO_kgi9U1PJJLc1LNb7KVrvCYxQCDtxOKJvtoF4r11PVq3JZ0sBXnR-EA" alt="Tiago Uzêda" class="w-10 h-10 rounded-full object-cover border border-header-dark shrink-0">
+              <div class="flex-1">
+                <span class="font-label text-label-lg text-on-gold-soft block">Tiago Uzêda (#09)</span>
+                <span class="font-body text-body-sm text-on-gold-soft">Relacionado · Titular (CA)</span>
+              </div>
+              <span class="px-gutter-xs py-0.5 rounded bg-success text-on-success font-label text-label-sm">Apto</span>
+            </div>
+
+            <a href="../detalhe-partida-desktop/DetalhePartidaDesktop.html" class="w-full py-gutter-xs rounded bg-gold-accent text-on-gold-accent font-label text-label-sm text-center hover:opacity-90">Ver prévia e scout do adversário</a>
+          </article>
+
+          <!-- Scheduled Evaluations & Pending Exams -->
+          <article class="bg-card-surface border border-border-subtle rounded-md p-gutter-xl shadow-sm flex flex-col gap-gutter-md">
+            <header class="border-b border-border-subtle pb-gutter-sm flex items-center justify-between">
+              <h2 data-design-text-token="title-sm" class="font-title text-title-sm text-on-card-surface">Avaliações Agendadas</h2>
+              <span class="px-gutter-sm py-0.5 rounded-full bg-warning-bg text-on-warning-bg font-label text-label-sm">2 alertas</span>
+            </header>
+
+            <div class="flex flex-col gap-gutter-sm">
+              <div class="p-gutter-sm rounded bg-surface-subtle border border-border-subtle">
+                <div class="flex items-center justify-between">
+                  <span class="font-label text-label-lg text-on-card-surface">Bioimpedância Sub-11</span>
+                  <span class="font-mono text-mono-sm text-on-card-surface tabular-nums">22/10</span>
+                </div>
+                <span class="font-body text-body-sm text-text-muted">08:00 · Sala Médica · Jejum de 4h</span>
+              </div>
+
+              <div class="p-gutter-sm rounded bg-warning-bg border border-warning">
+                <div class="flex items-center justify-between">
+                  <span class="font-label text-label-lg text-on-warning-bg">Escanometria MMII</span>
+                  <span class="font-label text-label-sm text-on-warning-bg">Pendente</span>
+                </div>
+                <span class="font-body text-body-sm text-on-warning-bg">Tiago Uzêda (#09) · Definir data na clínica</span>
+              </div>
+            </div>
+          </article>
+
+        </aside>
+      </div>
+
+    </main>
+  </div>
+
+  <!-- CRUD Modal: Criar / Editar Evento ou Treino -->
+  <div id="crud-modal" class="fixed inset-0 z-50 hidden bg-header-dark/70 flex items-center justify-center p-gutter-md" role="dialog" aria-modal="true" aria-labelledby="crud-modal-title">
+    <div class="bg-card-surface border-2 border-gold-accent rounded-md p-gutter-xl max-w-lg w-full shadow-md flex flex-col gap-gutter-md">
+      <header class="border-b border-border-subtle pb-gutter-sm flex items-center justify-between">
+        <h2 id="crud-modal-title" data-design-text-token="headline-md" class="font-headline text-headline-md text-on-card-surface">Novo Evento / Treino</h2>
+        <button id="btn-close-modal" type="button" aria-label="Fechar modal" class="p-gutter-xs rounded bg-surface-subtle text-on-surface-subtle hover:bg-border-subtle">
+          <span class="material-symbols-outlined text-title-sm" aria-hidden="true">close</span>
+        </button>
+      </header>
+
+      <form id="crud-form" class="flex flex-col gap-gutter-sm">
+        <div class="flex flex-col gap-gutter-xs">
+          <label for="f-title" class="font-label text-label-sm text-text-muted">Título da Atividade</label>
+          <input id="f-title" type="text" required placeholder="Ex.: Treino de Transição Ofensiva" class="rounded border border-border-strong bg-surface-subtle font-body text-body-md py-gutter-xs px-gutter-sm text-on-surface-subtle">
+        </div>
+
+        <div class="grid grid-cols-2 gap-gutter-sm">
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="f-type" class="font-label text-label-sm text-text-muted">Tipo</label>
+            <select id="f-type" class="rounded border border-border-strong bg-surface-subtle font-body text-body-md py-gutter-xs px-gutter-sm text-on-surface-subtle">
+              <option value="treino">Treino Técnico</option>
+              <option value="jogo">Jogo Oficial</option>
+              <option value="avaliacao">Avaliação / Bio</option>
+            </select>
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="f-cat" class="font-label text-label-sm text-text-muted">Categoria</label>
+            <select id="f-cat" class="rounded border border-border-strong bg-surface-subtle font-body text-body-md py-gutter-xs px-gutter-sm text-on-surface-subtle">
+              <option value="Sub-11">Sub-11</option>
+              <option value="Sub-13">Sub-13</option>
+              <option value="Sub-15">Sub-15</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-gutter-sm">
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="f-day" class="font-label text-label-sm text-text-muted">Dia (Outubro 2026)</label>
+            <select id="f-day" class="rounded border border-border-strong bg-surface-subtle font-body text-body-md py-gutter-xs px-gutter-sm text-on-surface-subtle">
+              <option value="19">SEG 19/10</option>
+              <option value="20">TER 20/10</option>
+              <option value="21">QUA 21/10</option>
+              <option value="22">QUI 22/10</option>
+              <option value="23">SEX 23/10</option>
+              <option value="24">SÁB 24/10</option>
+              <option value="25">DOM 25/10</option>
+            </select>
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="f-time" class="font-label text-label-sm text-text-muted">Horário</label>
+            <input id="f-time" type="text" required value="15:30" class="rounded border border-border-strong bg-surface-subtle font-mono text-mono-sm py-gutter-xs px-gutter-sm text-on-surface-subtle tabular-nums">
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-gutter-xs">
+          <label for="f-place" class="font-label text-label-sm text-text-muted">Local &amp; Responsável</label>
+          <input id="f-place" type="text" required placeholder="Ex.: Campo 01 (CT 5Play) · Prof. Ricardo Lima" class="rounded border border-border-strong bg-surface-subtle font-body text-body-md py-gutter-xs px-gutter-sm text-on-surface-subtle">
+        </div>
+
+        <div class="flex items-center justify-end gap-gutter-sm pt-gutter-sm border-t border-border-subtle">
+          <button id="btn-cancel-modal" type="button" class="px-gutter-md py-gutter-xs rounded bg-surface-subtle text-on-surface-subtle border border-border-strong font-label text-label-sm">Cancelar</button>
+          <button type="submit" class="px-gutter-md py-gutter-xs rounded bg-gold-accent text-on-gold-accent font-label text-label-sm">Salvar na Agenda</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      let activeType = 'all';
+      let activeCat = 'all';
+      let activeDay = 'all';
+      let editingCard = null;
+
+      const dayLabels = {
+        '19': 'SEG 19/10', '20': 'TER 20/10', '21': 'QUA 21/10',
+        '22': 'QUI 22/10', '23': 'SEX 23/10', '24': 'SÁB 24/10', '25': 'DOM 25/10'
+      };
+      const typeConfig = {
+        treino: { label: 'Treino Técnico', cls: 'ev-type-badge px-gutter-sm py-0.5 rounded-full bg-pitch-turf text-on-pitch-turf font-label text-label-sm' },
+        jogo: { label: 'Jogo Oficial', cls: 'ev-type-badge px-gutter-sm py-0.5 rounded-full bg-gold-accent text-on-gold-accent font-label text-label-sm' },
+        avaliacao: { label: 'Avaliação / Bio', cls: 'ev-type-badge px-gutter-sm py-0.5 rounded-full bg-warning-bg text-on-warning-bg font-label text-label-sm' }
+      };
+
+      const eventList = document.getElementById('event-list');
+      const typePills = document.querySelectorAll('.type-pill');
+      const catPills = document.querySelectorAll('.cat-pill');
+      const dayPills = document.querySelectorAll('.day-pill');
+      const modal = document.getElementById('crud-modal');
+      const modalTitle = document.getElementById('crud-modal-title');
+      const form = document.getElementById('crud-form');
+
+      function applyFilters() {
+        document.querySelectorAll('.event-item').forEach(function (el) {
+          const okType = activeType === 'all' || el.getAttribute('data-type') === activeType;
+          const okCat = activeCat === 'all' || el.getAttribute('data-cat') === activeCat;
+          const okDay = activeDay === 'all' || el.getAttribute('data-day') === activeDay;
+          el.style.display = (okType && okCat && okDay) ? '' : 'none';
+        });
+      }
+
+      function openModal(card) {
+        editingCard = card || null;
+        if (editingCard) {
+          modalTitle.textContent = 'Editar Evento / Treino';
+          document.getElementById('f-title').value = editingCard.getAttribute('data-title') || '';
+          document.getElementById('f-type').value = editingCard.getAttribute('data-type') || 'treino';
+          document.getElementById('f-cat').value = editingCard.getAttribute('data-cat') || 'Sub-11';
+          document.getElementById('f-day').value = editingCard.getAttribute('data-day') || '19';
+          document.getElementById('f-time').value = editingCard.getAttribute('data-time') || '15:00';
+          document.getElementById('f-place').value = editingCard.getAttribute('data-place') || '';
+        } else {
+          modalTitle.textContent = 'Novo Evento / Treino';
+          form.reset();
+          document.getElementById('f-time').value = '15:30';
+        }
+        modal.classList.remove('hidden');
+      }
+
+      function closeModal() {
+        modal.classList.add('hidden');
+        editingCard = null;
+      }
+
+      function bindCardActions(card) {
+        const editBtn = card.querySelector('.btn-edit');
+        const delBtn = card.querySelector('.btn-delete');
+        if (editBtn) {
+          editBtn.addEventListener('click', function () { openModal(card); });
+        }
+        if (delBtn) {
+          delBtn.addEventListener('click', function () { card.remove(); });
+        }
+      }
+
+      document.querySelectorAll('.event-item').forEach(bindCardActions);
+
+      document.getElementById('btn-new-event').addEventListener('click', function () { openModal(null); });
+      document.getElementById('btn-close-modal').addEventListener('click', closeModal);
+      document.getElementById('btn-cancel-modal').addEventListener('click', closeModal);
+
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const title = document.getElementById('f-title').value.trim();
+        const type = document.getElementById('f-type').value;
+        const cat = document.getElementById('f-cat').value;
+        const day = document.getElementById('f-day').value;
+        const time = document.getElementById('f-time').value.trim();
+        const place = document.getElementById('f-place').value.trim();
+        const cfg = typeConfig[type] || typeConfig.treino;
+
+        if (editingCard) {
+          editingCard.setAttribute('data-type', type);
+          editingCard.setAttribute('data-cat', cat);
+          editingCard.setAttribute('data-day', day);
+          editingCard.setAttribute('data-time', time);
+          editingCard.setAttribute('data-title', title);
+          editingCard.setAttribute('data-place', place);
+          editingCard.querySelector('.ev-day').textContent = dayLabels[day] || 'OUT 2026';
+          editingCard.querySelector('.ev-time').textContent = time;
+          editingCard.querySelector('.ev-title').textContent = title;
+          editingCard.querySelector('.ev-place').textContent = place;
+          const tBadge = editingCard.querySelector('.ev-type-badge');
+          tBadge.textContent = cfg.label;
+          tBadge.className = cfg.cls;
+          editingCard.querySelector('.ev-cat-badge').textContent = cat;
+        } else {
+          const card = document.createElement('article');
+          card.className = 'event-item p-gutter-md rounded-md border border-border-subtle bg-card-surface flex flex-wrap items-center justify-between gap-gutter-md';
+          card.setAttribute('data-type', type);
+          card.setAttribute('data-cat', cat);
+          card.setAttribute('data-day', day);
+          card.setAttribute('data-time', time);
+          card.setAttribute('data-title', title);
+          card.setAttribute('data-place', place);
+          card.innerHTML =
+            '<div class="flex items-center gap-gutter-md">' +
+              '<div class="w-24 shrink-0 text-center bg-surface-subtle rounded p-gutter-xs">' +
+                '<span class="ev-day font-label text-label-sm text-text-muted block">' + (dayLabels[day] || 'OUT 2026') + '</span>' +
+                '<span class="ev-time font-mono text-mono-sm text-on-card-surface tabular-nums">' + time + '</span>' +
+              '</div>' +
+              '<div>' +
+                '<div class="flex flex-wrap items-center gap-gutter-xs">' +
+                  '<span class="' + cfg.cls + '">' + cfg.label + '</span>' +
+                  '<span class="ev-cat-badge px-gutter-xs py-0.5 rounded bg-surface-subtle text-on-surface-subtle font-label text-label-sm">' + cat + '</span>' +
+                '</div>' +
+                '<h2 data-design-text-token="title-sm" class="ev-title font-title text-title-sm text-on-card-surface pt-gutter-xs"></h2>' +
+                '<span class="ev-place font-body text-body-sm text-text-muted"></span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="flex items-center gap-gutter-xs">' +
+              '<span class="px-gutter-sm py-0.5 rounded-full bg-success text-on-success font-label text-label-sm">Agendado</span>' +
+              '<button type="button" aria-label="Editar evento" class="btn-edit p-gutter-xs rounded bg-surface-subtle text-on-surface-subtle hover:bg-border-subtle"><span class="material-symbols-outlined text-title-sm" aria-hidden="true">edit</span></button>' +
+              '<button type="button" aria-label="Excluir evento" class="btn-delete p-gutter-xs rounded bg-surface-subtle text-danger hover:bg-border-subtle"><span class="material-symbols-outlined text-title-sm" aria-hidden="true">delete</span></button>' +
+            '</div>';
+          card.querySelector('.ev-title').textContent = title;
+          card.querySelector('.ev-place').textContent = place;
+          bindCardActions(card);
+          eventList.prepend(card);
+        }
+
+        applyFilters();
+        closeModal();
+      });
+
+      typePills.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeType = btn.getAttribute('data-type');
+          applyFilters();
+          typePills.forEach(function (b) {
+            const on = b.getAttribute('data-type') === activeType;
+            b.className = on
+              ? 'type-pill px-gutter-sm py-gutter-xs rounded bg-header-dark text-on-header-dark font-label text-label-sm transition-colors duration-state-change'
+              : 'type-pill px-gutter-sm py-gutter-xs rounded bg-surface-subtle text-text-secondary hover:bg-border-subtle font-label text-label-sm transition-colors duration-state-change';
+          });
+        });
+      });
+
+      catPills.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeCat = btn.getAttribute('data-cat');
+          applyFilters();
+          catPills.forEach(function (b) {
+            const on = b.getAttribute('data-cat') === activeCat;
+            b.className = on
+              ? 'cat-pill px-gutter-sm py-gutter-xs rounded-full bg-gold-accent text-on-gold-accent font-label text-label-sm transition-colors duration-state-change'
+              : 'cat-pill px-gutter-sm py-gutter-xs rounded-full bg-surface-subtle text-text-secondary hover:bg-border-subtle font-label text-label-sm transition-colors duration-state-change';
+          });
+        });
+      });
+
+      dayPills.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeDay = btn.getAttribute('data-day');
+          applyFilters();
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

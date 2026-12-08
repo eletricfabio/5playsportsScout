@@ -182905,6 +182905,13 @@ var AUDIT_ACTIONS = [
   "CONSENT_CHANGE",
   "SIGNED_URL"
 ];
+var SCHEDULE_EVENT_TYPES = ["treino", "jogo", "avaliacao"];
+var SCHEDULE_EVENT_STATUSES = [
+  "agendado",
+  "confirmado",
+  "concluido",
+  "cancelado"
+];
 
 // server/validators/schemas.ts
 var dateOnlySchema = external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data deve estar no formato YYYY-MM-DD.");
@@ -183522,6 +183529,59 @@ var listAuditLogsQuerySchema = paginationQuerySchema.extend({
   fromDate: isoDateTimeSchema.optional(),
   toDate: isoDateTimeSchema.optional()
 });
+var timeHhMmSchema = external_exports.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Hor\xE1rio deve estar no formato HH:MM (00:00\u201323:59).");
+var scheduleOverviewQuerySchema = external_exports.object({
+  fromDate: dateOnlySchema,
+  toDate: dateOnlySchema,
+  eventType: external_exports.enum(SCHEDULE_EVENT_TYPES).optional(),
+  categoryId: external_exports.string().uuid().optional()
+});
+var createScheduleEventSchema = external_exports.object({
+  categoryId: external_exports.string().uuid().nullable().optional().default(null),
+  eventType: external_exports.enum(SCHEDULE_EVENT_TYPES),
+  subtypeLabel: external_exports.string().trim().max(60).nullable().optional(),
+  title: external_exports.string().trim().min(2).max(180),
+  eventDate: dateOnlySchema,
+  startTime: timeHhMmSchema,
+  endTime: timeHhMmSchema.nullable().optional(),
+  location: external_exports.string().trim().min(2).max(180),
+  responsibleName: external_exports.string().trim().max(120).nullable().optional(),
+  competitionOrContext: external_exports.string().trim().max(120).nullable().optional(),
+  opponentName: external_exports.string().trim().max(120).nullable().optional(),
+  expectedAthletes: external_exports.number().int().min(0).max(500).nullable().optional(),
+  confirmedAthletes: external_exports.number().int().min(0).max(500).nullable().optional(),
+  status: external_exports.enum(SCHEDULE_EVENT_STATUSES).default("agendado"),
+  notes: external_exports.string().trim().max(1e3).nullable().optional()
+}).refine(
+  (d) => d.expectedAthletes == null || d.confirmedAthletes == null || d.confirmedAthletes <= d.expectedAthletes,
+  {
+    message: "confirmedAthletes n\xE3o pode superar expectedAthletes.",
+    path: ["confirmedAthletes"]
+  }
+);
+var updateScheduleEventSchema = external_exports.object({
+  categoryId: external_exports.string().uuid().nullable().optional(),
+  eventType: external_exports.enum(SCHEDULE_EVENT_TYPES).optional(),
+  subtypeLabel: external_exports.string().trim().max(60).nullable().optional(),
+  title: external_exports.string().trim().min(2).max(180).optional(),
+  eventDate: dateOnlySchema.optional(),
+  startTime: timeHhMmSchema.optional(),
+  endTime: timeHhMmSchema.nullable().optional(),
+  location: external_exports.string().trim().min(2).max(180).optional(),
+  responsibleName: external_exports.string().trim().max(120).nullable().optional(),
+  competitionOrContext: external_exports.string().trim().max(120).nullable().optional(),
+  opponentName: external_exports.string().trim().max(120).nullable().optional(),
+  expectedAthletes: external_exports.number().int().min(0).max(500).nullable().optional(),
+  confirmedAthletes: external_exports.number().int().min(0).max(500).nullable().optional(),
+  status: external_exports.enum(SCHEDULE_EVENT_STATUSES).optional(),
+  notes: external_exports.string().trim().max(1e3).nullable().optional()
+}).refine(
+  (d) => d.expectedAthletes == null || d.confirmedAthletes == null || d.confirmedAthletes <= d.expectedAthletes,
+  {
+    message: "confirmedAthletes n\xE3o pode superar expectedAthletes.",
+    path: ["confirmedAthletes"]
+  }
+);
 
 // node_modules/csv-parse/lib/api/CsvError.js
 var CsvError = class _CsvError extends Error {
@@ -186582,6 +186642,607 @@ async function deleteGrowthHandler(req, res, next) {
   }
 }
 
+// server/repositories/scheduleRepository.ts
+var tableReadyPromise = null;
+async function ensureScheduleTableReady() {
+  if (!tableReadyPromise) {
+    tableReadyPromise = (async () => {
+      await dbQuery(`
+        CREATE TABLE IF NOT EXISTS public.club_schedule_events (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          club_id UUID NOT NULL REFERENCES public.clubs(id) ON DELETE CASCADE,
+          category_id UUID REFERENCES public.categories(id) ON DELETE SET NULL,
+          event_type VARCHAR(20) NOT NULL,
+          subtype_label VARCHAR(60),
+          title VARCHAR(180) NOT NULL,
+          event_date DATE NOT NULL,
+          start_time VARCHAR(5) NOT NULL,
+          end_time VARCHAR(5),
+          location VARCHAR(180) NOT NULL,
+          responsible_name VARCHAR(120),
+          competition_or_context VARCHAR(120),
+          opponent_name VARCHAR(120),
+          expected_athletes INTEGER,
+          confirmed_athletes INTEGER,
+          status VARCHAR(30) NOT NULL DEFAULT 'agendado',
+          notes TEXT,
+          created_by_user_id UUID REFERENCES public.users(id) ON DELETE SET NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          CONSTRAINT chk_schedule_event_type CHECK (event_type IN ('treino', 'jogo', 'avaliacao')),
+          CONSTRAINT chk_schedule_event_status CHECK (status IN ('agendado', 'confirmado', 'concluido', 'cancelado')),
+          CONSTRAINT chk_schedule_event_title_not_blank CHECK (length(btrim(title)) >= 2),
+          CONSTRAINT chk_schedule_event_location_not_blank CHECK (length(btrim(location)) >= 2),
+          CONSTRAINT chk_schedule_event_time_fmt CHECK (start_time ~ '^\\d{2}:\\d{2}$' AND (end_time IS NULL OR end_time ~ '^\\d{2}:\\d{2}$')),
+          CONSTRAINT chk_schedule_event_attendance_nonneg CHECK (
+            (expected_athletes IS NULL OR expected_athletes >= 0) AND
+            (confirmed_athletes IS NULL OR confirmed_athletes >= 0) AND
+            (expected_athletes IS NULL OR confirmed_athletes IS NULL OR confirmed_athletes <= expected_athletes)
+          )
+        );
+      `);
+    })().catch((err) => {
+      tableReadyPromise = null;
+      throw err;
+    });
+  }
+  await tableReadyPromise;
+}
+function mapEventRow(row) {
+  return {
+    id: row.id,
+    clubId: row.club_id,
+    categoryId: row.category_id,
+    categoryName: row.category_name,
+    eventType: row.event_type,
+    subtypeLabel: row.subtype_label,
+    title: row.title,
+    eventDate: row.event_date,
+    startTime: row.start_time,
+    endTime: row.end_time,
+    location: row.location,
+    responsibleName: row.responsible_name,
+    competitionOrContext: row.competition_or_context,
+    opponentName: row.opponent_name,
+    expectedAthletes: row.expected_athletes,
+    confirmedAthletes: row.confirmed_athletes,
+    status: row.status,
+    notes: row.notes,
+    createdByUserId: row.created_by_user_id,
+    createdAt: row.created_at.toISOString(),
+    updatedAt: row.updated_at.toISOString()
+  };
+}
+async function assertCategoryBelongsToClub(clubId, categoryId) {
+  const res = await dbQuery(
+    `SELECT id FROM public.categories WHERE id = $1 AND club_id = $2 LIMIT 1`,
+    [categoryId, clubId]
+  );
+  if (res.rowCount === 0) {
+    throw new ValidationError("Categoria informada n\xE3o pertence ao clube ativo.");
+  }
+}
+async function findScheduleEventById(eventId, clubId) {
+  await ensureScheduleTableReady();
+  const res = await dbQuery(
+    `
+    SELECT e.id, e.club_id, e.category_id, c.name AS category_name,
+           e.event_type, e.subtype_label, e.title, e.event_date::TEXT AS event_date,
+           e.start_time, e.end_time, e.location, e.responsible_name,
+           e.competition_or_context, e.opponent_name,
+           e.expected_athletes, e.confirmed_athletes, e.status, e.notes,
+           e.created_by_user_id, e.created_at, e.updated_at
+    FROM public.club_schedule_events e
+    LEFT JOIN public.categories c ON c.id = e.category_id
+    WHERE e.id = $1 AND e.club_id = $2
+    LIMIT 1
+    `,
+    [eventId, clubId]
+  );
+  return res.rows[0] ? mapEventRow(res.rows[0]) : null;
+}
+async function getScheduleOverview(params) {
+  await ensureScheduleTableReady();
+  const conditions = [
+    "e.club_id = $1",
+    "e.event_date >= $2::DATE",
+    "e.event_date <= $3::DATE"
+  ];
+  const queryParams = [params.clubId, params.fromDate, params.toDate];
+  if (params.scopedCategoryIds.length > 0) {
+    queryParams.push(params.scopedCategoryIds);
+    conditions.push(`(e.category_id = ANY($${queryParams.length}::UUID[]) OR e.category_id IS NULL)`);
+  }
+  if (params.categoryId) {
+    queryParams.push(params.categoryId);
+    conditions.push(`e.category_id = $${queryParams.length}`);
+  }
+  if (params.eventType) {
+    queryParams.push(params.eventType);
+    conditions.push(`e.event_type = $${queryParams.length}`);
+  }
+  const eventsRes = await dbQuery(
+    `
+    SELECT e.id, e.club_id, e.category_id, c.name AS category_name,
+           e.event_type, e.subtype_label, e.title, e.event_date::TEXT AS event_date,
+           e.start_time, e.end_time, e.location, e.responsible_name,
+           e.competition_or_context, e.opponent_name,
+           e.expected_athletes, e.confirmed_athletes, e.status, e.notes,
+           e.created_by_user_id, e.created_at, e.updated_at
+    FROM public.club_schedule_events e
+    LEFT JOIN public.categories c ON c.id = e.category_id
+    WHERE ${conditions.join(" AND ")}
+    ORDER BY e.event_date ASC, e.start_time ASC, e.created_at ASC
+    `,
+    queryParams
+  );
+  const events = eventsRes.rows.map(mapEventRow);
+  const kpiConditions = [
+    "club_id = $1",
+    "event_date >= $2::DATE",
+    "event_date <= $3::DATE",
+    "status <> 'cancelado'"
+  ];
+  const kpiParams = [params.clubId, params.fromDate, params.toDate];
+  if (params.scopedCategoryIds.length > 0) {
+    kpiParams.push(params.scopedCategoryIds);
+    kpiConditions.push(`(category_id = ANY($${kpiParams.length}::UUID[]) OR category_id IS NULL)`);
+  }
+  if (params.categoryId) {
+    kpiParams.push(params.categoryId);
+    kpiConditions.push(`category_id = $${kpiParams.length}`);
+  }
+  const kpiRes = await dbQuery(
+    `
+    SELECT
+      COUNT(*) FILTER (WHERE event_type = 'treino')::TEXT AS treinos_count,
+      COUNT(*) FILTER (WHERE event_type = 'jogo')::TEXT AS jogos_count,
+      COUNT(*) FILTER (WHERE event_type = 'avaliacao')::TEXT AS avaliacoes_count,
+      COALESCE(SUM(confirmed_athletes) FILTER (WHERE expected_athletes > 0 AND confirmed_athletes IS NOT NULL), 0)::TEXT AS confirmed_sum,
+      COALESCE(SUM(expected_athletes) FILTER (WHERE expected_athletes > 0 AND confirmed_athletes IS NOT NULL), 0)::TEXT AS expected_sum
+    FROM public.club_schedule_events
+    WHERE ${kpiConditions.join(" AND ")}
+    `,
+    kpiParams
+  );
+  const athleteCountConditions = ["club_id = $1", "is_active = TRUE"];
+  const athleteCountParams = [params.clubId];
+  if (params.scopedCategoryIds.length > 0) {
+    athleteCountParams.push(params.scopedCategoryIds);
+    athleteCountConditions.push(`primary_category_id = ANY($${athleteCountParams.length}::UUID[])`);
+  }
+  if (params.categoryId) {
+    athleteCountParams.push(params.categoryId);
+    athleteCountConditions.push(`primary_category_id = $${athleteCountParams.length}`);
+  }
+  if (params.guardianUserId) {
+    athleteCountParams.push(params.guardianUserId);
+    athleteCountConditions.push(
+      `EXISTS (SELECT 1 FROM public.athlete_guardians ag WHERE ag.athlete_id = athletes.id AND ag.user_id = $${athleteCountParams.length})`
+    );
+  }
+  const activeAthletesRes = await dbQuery(
+    `SELECT COUNT(*)::TEXT AS cnt FROM public.athletes WHERE ${athleteCountConditions.join(" AND ")}`,
+    athleteCountParams
+  );
+  const kpiRow = kpiRes.rows[0];
+  const confirmedSum = Number(kpiRow?.confirmed_sum ?? 0);
+  const expectedSum = Number(kpiRow?.expected_sum ?? 0);
+  const avgAttendancePct = expectedSum > 0 ? Math.round(confirmedSum / expectedSum * 100) : null;
+  const nextMatchConditions = [
+    "e.club_id = $1",
+    "e.event_type = 'jogo'",
+    "e.event_date >= CURRENT_DATE",
+    "e.status NOT IN ('cancelado', 'concluido')"
+  ];
+  const nextMatchParams = [params.clubId];
+  if (params.scopedCategoryIds.length > 0) {
+    nextMatchParams.push(params.scopedCategoryIds);
+    nextMatchConditions.push(`(e.category_id = ANY($${nextMatchParams.length}::UUID[]) OR e.category_id IS NULL)`);
+  }
+  if (params.categoryId) {
+    nextMatchParams.push(params.categoryId);
+    nextMatchConditions.push(`e.category_id = $${nextMatchParams.length}`);
+  }
+  const nextMatchRes = await dbQuery(
+    `
+    SELECT e.id, e.club_id, e.category_id, c.name AS category_name,
+           e.event_type, e.subtype_label, e.title, e.event_date::TEXT AS event_date,
+           e.start_time, e.end_time, e.location, e.responsible_name,
+           e.competition_or_context, e.opponent_name,
+           e.expected_athletes, e.confirmed_athletes, e.status, e.notes,
+           e.created_by_user_id, e.created_at, e.updated_at
+    FROM public.club_schedule_events e
+    LEFT JOIN public.categories c ON c.id = e.category_id
+    WHERE ${nextMatchConditions.join(" AND ")}
+    ORDER BY e.event_date ASC, e.start_time ASC
+    LIMIT 1
+    `,
+    nextMatchParams
+  );
+  let nextOfficialMatch = null;
+  if (nextMatchRes.rows[0]) {
+    const matchEvent = mapEventRow(nextMatchRes.rows[0]);
+    const featuredConds = ["a.club_id = $1", "a.is_active = TRUE"];
+    const featuredParams = [params.clubId];
+    if (matchEvent.categoryId) {
+      featuredParams.push(matchEvent.categoryId);
+      featuredConds.push(`a.primary_category_id = $${featuredParams.length}`);
+    } else if (params.scopedCategoryIds.length > 0) {
+      featuredParams.push(params.scopedCategoryIds);
+      featuredConds.push(`a.primary_category_id = ANY($${featuredParams.length}::UUID[])`);
+    }
+    if (params.guardianUserId) {
+      featuredParams.push(params.guardianUserId);
+      featuredConds.push(
+        `EXISTS (SELECT 1 FROM public.athlete_guardians ag WHERE ag.athlete_id = a.id AND ag.user_id = $${featuredParams.length})`
+      );
+    }
+    const featuredRes = await dbQuery(
+      `
+      SELECT a.id, a.full_name, a.shirt_name, a.jersey_number, a.primary_position, a.photo_storage_key,
+             an.aptitude_status
+      FROM public.athletes a
+      LEFT JOIN LATERAL (
+        SELECT aptitude_status
+        FROM public.athlete_anamnesis
+        WHERE athlete_id = a.id
+        ORDER BY evaluated_at DESC, created_at DESC
+        LIMIT 1
+      ) an ON TRUE
+      WHERE ${featuredConds.join(" AND ")}
+      ORDER BY a.is_followed DESC, (an.aptitude_status = 'apto') DESC NULLS LAST, a.jersey_number ASC NULLS LAST, a.full_name ASC
+      LIMIT 3
+      `,
+      featuredParams
+    );
+    nextOfficialMatch = {
+      event: matchEvent,
+      featuredAthletes: featuredRes.rows.map((r2) => ({
+        id: r2.id,
+        fullName: r2.full_name,
+        shirtName: r2.shirt_name,
+        jerseyNumber: r2.jersey_number,
+        primaryPosition: r2.primary_position,
+        photoStorageKey: r2.photo_storage_key,
+        aptitudeStatus: r2.aptitude_status
+      }))
+    };
+  }
+  const evalConds = [
+    "e.club_id = $1",
+    "e.event_type = 'avaliacao'",
+    "e.event_date >= CURRENT_DATE",
+    "e.status NOT IN ('cancelado', 'concluido')"
+  ];
+  const evalParams = [params.clubId];
+  if (params.scopedCategoryIds.length > 0) {
+    evalParams.push(params.scopedCategoryIds);
+    evalConds.push(`(e.category_id = ANY($${evalParams.length}::UUID[]) OR e.category_id IS NULL)`);
+  }
+  if (params.categoryId) {
+    evalParams.push(params.categoryId);
+    evalConds.push(`e.category_id = $${evalParams.length}`);
+  }
+  const upcomingEvalRes = await dbQuery(
+    `
+    SELECT e.id, e.club_id, e.category_id, c.name AS category_name,
+           e.event_type, e.subtype_label, e.title, e.event_date::TEXT AS event_date,
+           e.start_time, e.end_time, e.location, e.responsible_name,
+           e.competition_or_context, e.opponent_name,
+           e.expected_athletes, e.confirmed_athletes, e.status, e.notes,
+           e.created_by_user_id, e.created_at, e.updated_at
+    FROM public.club_schedule_events e
+    LEFT JOIN public.categories c ON c.id = e.category_id
+    WHERE ${evalConds.join(" AND ")}
+    ORDER BY e.event_date ASC, e.start_time ASC
+    LIMIT 4
+    `,
+    evalParams
+  );
+  const pendingConds = [
+    "a.club_id = $1",
+    "a.is_active = TRUE",
+    "(gg.pending_date_records + gg.pending_weight_records + gg.pending_tanner_records + gg.pending_professional_records) > 0"
+  ];
+  const pendingParams = [params.clubId];
+  if (params.scopedCategoryIds.length > 0) {
+    pendingParams.push(params.scopedCategoryIds);
+    pendingConds.push(`a.primary_category_id = ANY($${pendingParams.length}::UUID[])`);
+  }
+  if (params.categoryId) {
+    pendingParams.push(params.categoryId);
+    pendingConds.push(`a.primary_category_id = $${pendingParams.length}`);
+  }
+  if (params.guardianUserId) {
+    pendingParams.push(params.guardianUserId);
+    pendingConds.push(
+      `EXISTS (SELECT 1 FROM public.athlete_guardians ag WHERE ag.athlete_id = a.id AND ag.user_id = $${pendingParams.length})`
+    );
+  }
+  const pendingRes = await dbQuery(
+    `
+    SELECT a.id AS athlete_id, a.full_name, a.jersey_number, c.name AS category_name,
+           gg.pending_date_records::INT, gg.pending_weight_records::INT,
+           gg.pending_tanner_records::INT, gg.pending_professional_records::INT
+    FROM public.v_athlete_growth_governance gg
+    JOIN public.athletes a ON a.id = gg.athlete_id
+    LEFT JOIN public.categories c ON c.id = a.primary_category_id
+    WHERE ${pendingConds.join(" AND ")}
+    ORDER BY (gg.pending_date_records + gg.pending_weight_records + gg.pending_tanner_records + gg.pending_professional_records) DESC,
+             a.full_name ASC
+    LIMIT 4
+    `,
+    pendingParams
+  );
+  const pendingBiometricAlerts = pendingRes.rows.map((r2) => {
+    const parts = [];
+    if (r2.pending_date_records > 0) parts.push(`${r2.pending_date_records} data(s)`);
+    if (r2.pending_weight_records > 0) parts.push(`${r2.pending_weight_records} peso(s)`);
+    if (r2.pending_tanner_records > 0) parts.push(`${r2.pending_tanner_records} Tanner`);
+    if (r2.pending_professional_records > 0) parts.push(`${r2.pending_professional_records} resp.`);
+    const total = r2.pending_date_records + r2.pending_weight_records + r2.pending_tanner_records + r2.pending_professional_records;
+    return {
+      athleteId: r2.athlete_id,
+      athleteName: r2.full_name,
+      jerseyNumber: r2.jersey_number,
+      categoryName: r2.category_name,
+      pendingFieldsCount: total,
+      summaryLabel: `Pend\xEAncia biom\xE9trica: ${parts.join(", ")}`
+    };
+  });
+  return {
+    range: {
+      fromDate: params.fromDate,
+      toDate: params.toDate
+    },
+    kpis: {
+      treinosCount: Number(kpiRow?.treinos_count ?? 0),
+      jogosCount: Number(kpiRow?.jogos_count ?? 0),
+      avaliacoesCount: Number(kpiRow?.avaliacoes_count ?? 0),
+      avgAttendancePct,
+      totalConfirmedAthletes: confirmedSum,
+      totalExpectedAthletes: expectedSum,
+      activeAthletesCount: Number(activeAthletesRes.rows[0]?.cnt ?? 0)
+    },
+    events,
+    nextOfficialMatch,
+    upcomingEvaluations: upcomingEvalRes.rows.map(mapEventRow),
+    pendingBiometricAlerts
+  };
+}
+async function createScheduleEvent(input2) {
+  await ensureScheduleTableReady();
+  if (input2.categoryId) {
+    await assertCategoryBelongsToClub(input2.clubId, input2.categoryId);
+  }
+  const res = await dbQuery(
+    `
+    INSERT INTO public.club_schedule_events (
+      club_id, category_id, event_type, subtype_label, title,
+      event_date, start_time, end_time, location, responsible_name,
+      competition_or_context, opponent_name, expected_athletes,
+      confirmed_athletes, status, notes, created_by_user_id
+    )
+    VALUES ($1, $2, $3, $4, $5, $6::DATE, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+    RETURNING id
+    `,
+    [
+      input2.clubId,
+      input2.categoryId,
+      input2.eventType,
+      input2.subtypeLabel ?? null,
+      input2.title,
+      input2.eventDate,
+      input2.startTime,
+      input2.endTime ?? null,
+      input2.location,
+      input2.responsibleName ?? null,
+      input2.competitionOrContext ?? null,
+      input2.opponentName ?? null,
+      input2.expectedAthletes ?? null,
+      input2.confirmedAthletes ?? null,
+      input2.status,
+      input2.notes ?? null,
+      input2.createdByUserId
+    ]
+  );
+  const created = await findScheduleEventById(res.rows[0].id, input2.clubId);
+  if (!created) {
+    throw new NotFoundError("Evento criado n\xE3o encontrado.");
+  }
+  return created;
+}
+async function updateScheduleEvent(eventId, clubId, patch) {
+  await ensureScheduleTableReady();
+  const existing = await findScheduleEventById(eventId, clubId);
+  if (!existing) return null;
+  if (patch.categoryId) {
+    await assertCategoryBelongsToClub(clubId, patch.categoryId);
+  }
+  const nextExpected = patch.expectedAthletes !== void 0 ? patch.expectedAthletes : existing.expectedAthletes;
+  const nextConfirmed = patch.confirmedAthletes !== void 0 ? patch.confirmedAthletes : existing.confirmedAthletes;
+  if (nextExpected != null && nextConfirmed != null && nextConfirmed > nextExpected) {
+    throw new ValidationError(
+      "Quantidade de atletas confirmados n\xE3o pode superar o total previsto."
+    );
+  }
+  const sets = [];
+  const params = [];
+  const fieldMap = [
+    ["categoryId", "category_id"],
+    ["eventType", "event_type"],
+    ["subtypeLabel", "subtype_label"],
+    ["title", "title"],
+    ["eventDate", "event_date", "::DATE"],
+    ["startTime", "start_time"],
+    ["endTime", "end_time"],
+    ["location", "location"],
+    ["responsibleName", "responsible_name"],
+    ["competitionOrContext", "competition_or_context"],
+    ["opponentName", "opponent_name"],
+    ["expectedAthletes", "expected_athletes"],
+    ["confirmedAthletes", "confirmed_athletes"],
+    ["status", "status"],
+    ["notes", "notes"]
+  ];
+  for (const [key, col, cast = ""] of fieldMap) {
+    if (patch[key] !== void 0) {
+      params.push(patch[key]);
+      sets.push(`${col} = $${params.length}${cast}`);
+    }
+  }
+  if (sets.length === 0) return existing;
+  params.push(eventId, clubId);
+  await dbQuery(
+    `UPDATE public.club_schedule_events SET ${sets.join(", ")} WHERE id = $${params.length - 1} AND club_id = $${params.length}`,
+    params
+  );
+  return findScheduleEventById(eventId, clubId);
+}
+async function deleteScheduleEvent(eventId, clubId) {
+  await ensureScheduleTableReady();
+  const res = await dbQuery(
+    `DELETE FROM public.club_schedule_events WHERE id = $1 AND club_id = $2`,
+    [eventId, clubId]
+  );
+  return (res.rowCount ?? 0) > 0;
+}
+
+// server/controllers/scheduleController.ts
+function assertCategoryWritable(scopedCategoryIds, categoryId) {
+  if (scopedCategoryIds.length === 0) return;
+  if (!categoryId || !scopedCategoryIds.includes(categoryId)) {
+    throw new ForbiddenError(
+      "Usu\xE1rio com escopo restrito s\xF3 pode criar ou editar eventos nas categorias autorizadas.",
+      "CATEGORY_SCOPE_FORBIDDEN"
+    );
+  }
+}
+async function getScheduleOverviewHandler(req, res, next) {
+  try {
+    const clubCtx = req.clubContext;
+    const user = req.authUser;
+    const q = req.query;
+    if (q.fromDate > q.toDate) {
+      throw new ValidationError("fromDate n\xE3o pode ser posterior a toDate.");
+    }
+    if (q.categoryId && clubCtx.scopedCategoryIds.length > 0 && !clubCtx.scopedCategoryIds.includes(q.categoryId)) {
+      throw new ForbiddenError(
+        "V\xEDnculo do usu\xE1rio n\xE3o autoriza acesso \xE0 categoria solicitada.",
+        "CATEGORY_ACCESS_DENIED"
+      );
+    }
+    const isOnlyGuardian = clubCtx.roles.length === 1 && clubCtx.roles[0] === "responsavel_legal";
+    const data = await getScheduleOverview({
+      clubId: clubCtx.clubId,
+      fromDate: q.fromDate,
+      toDate: q.toDate,
+      scopedCategoryIds: clubCtx.scopedCategoryIds,
+      guardianUserId: isOnlyGuardian ? user.id : void 0,
+      eventType: q.eventType,
+      categoryId: q.categoryId
+    });
+    res.status(200).json({ data });
+  } catch (err) {
+    next(err);
+  }
+}
+async function createScheduleEventHandler(req, res, next) {
+  try {
+    const clubCtx = req.clubContext;
+    const user = req.authUser;
+    const body = req.body;
+    const resolvedCategoryId = body.categoryId ?? null;
+    assertCategoryWritable(clubCtx.scopedCategoryIds, resolvedCategoryId);
+    const created = await createScheduleEvent({
+      clubId: clubCtx.clubId,
+      categoryId: resolvedCategoryId,
+      eventType: body.eventType,
+      subtypeLabel: body.subtypeLabel ?? null,
+      title: body.title,
+      eventDate: body.eventDate,
+      startTime: body.startTime,
+      endTime: body.endTime ?? null,
+      location: body.location,
+      responsibleName: body.responsibleName ?? null,
+      competitionOrContext: body.competitionOrContext ?? null,
+      opponentName: body.opponentName ?? null,
+      expectedAthletes: body.expectedAthletes ?? null,
+      confirmedAthletes: body.confirmedAthletes ?? null,
+      status: body.status,
+      notes: body.notes ?? null,
+      createdByUserId: user.id
+    });
+    await recordAuditTrail(req, {
+      action: "CREATE",
+      resourceTable: "club_schedule_events",
+      resourceId: created.id,
+      changesJson: {
+        eventType: created.eventType,
+        eventDate: created.eventDate,
+        categoryId: created.categoryId
+      }
+    });
+    res.status(201).json({ data: created });
+  } catch (err) {
+    next(err);
+  }
+}
+async function updateScheduleEventHandler(req, res, next) {
+  try {
+    const clubCtx = req.clubContext;
+    const existing = await findScheduleEventById(req.params.eventId, clubCtx.clubId);
+    if (!existing) {
+      throw new NotFoundError("Evento da agenda n\xE3o encontrado.", "SCHEDULE_EVENT_NOT_FOUND");
+    }
+    assertCategoryWritable(clubCtx.scopedCategoryIds, existing.categoryId);
+    const body = req.body;
+    if (body.categoryId !== void 0) {
+      assertCategoryWritable(clubCtx.scopedCategoryIds, body.categoryId);
+    }
+    const updated = await updateScheduleEvent(req.params.eventId, clubCtx.clubId, body);
+    if (!updated) {
+      throw new NotFoundError("Evento da agenda n\xE3o encontrado.", "SCHEDULE_EVENT_NOT_FOUND");
+    }
+    await recordAuditTrail(req, {
+      action: "UPDATE",
+      resourceTable: "club_schedule_events",
+      resourceId: updated.id,
+      changesJson: { fields: Object.keys(body) }
+    });
+    res.status(200).json({ data: updated });
+  } catch (err) {
+    next(err);
+  }
+}
+async function deleteScheduleEventHandler(req, res, next) {
+  try {
+    const clubCtx = req.clubContext;
+    const existing = await findScheduleEventById(req.params.eventId, clubCtx.clubId);
+    if (!existing) {
+      throw new NotFoundError("Evento da agenda n\xE3o encontrado.", "SCHEDULE_EVENT_NOT_FOUND");
+    }
+    assertCategoryWritable(clubCtx.scopedCategoryIds, existing.categoryId);
+    const deleted = await deleteScheduleEvent(req.params.eventId, clubCtx.clubId);
+    if (!deleted) {
+      throw new NotFoundError("Evento da agenda n\xE3o encontrado.", "SCHEDULE_EVENT_NOT_FOUND");
+    }
+    await recordAuditTrail(req, {
+      action: "DELETE",
+      resourceTable: "club_schedule_events",
+      resourceId: req.params.eventId,
+      changesJson: {
+        deletedTitle: existing.title,
+        deletedDate: existing.eventDate
+      }
+    });
+    res.status(204).send();
+  } catch (err) {
+    next(err);
+  }
+}
+
 // server/repositories/squadOverviewRepository.ts
 var RADAR_AXES_CONFIG = [
   { key: "goals", label: "Gols", shortLabel: "Gols", referenceFloorPerMatch: 1.5 },
@@ -187971,6 +188632,29 @@ apiRouter.get(
   "/squad/overview",
   validateRequest({ query: squadOverviewQuerySchema }),
   getSquadOverviewHandler
+);
+apiRouter.get(
+  "/schedule/overview",
+  validateRequest({ query: scheduleOverviewQuerySchema }),
+  getScheduleOverviewHandler
+);
+apiRouter.post(
+  "/schedule/events",
+  requireRoles("coordenador_tecnico", "diretor", "scout_analista", "medico_fisiologia"),
+  validateRequest({ body: createScheduleEventSchema }),
+  createScheduleEventHandler
+);
+apiRouter.patch(
+  "/schedule/events/:eventId",
+  requireRoles("coordenador_tecnico", "diretor", "scout_analista", "medico_fisiologia"),
+  validateRequest({ params: uuidParamSchema("eventId"), body: updateScheduleEventSchema }),
+  updateScheduleEventHandler
+);
+apiRouter.delete(
+  "/schedule/events/:eventId",
+  requireRoles("coordenador_tecnico", "diretor", "scout_analista", "medico_fisiologia"),
+  validateRequest({ params: uuidParamSchema("eventId") }),
+  deleteScheduleEventHandler
 );
 apiRouter.get(
   "/athletes",

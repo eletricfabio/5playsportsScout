@@ -848,3 +848,73 @@ export interface AthleteComparisonResponse {
   athleteA: ComparedAthleteSummary;
   athleteB: ComparedAthleteSummary;
 }
+
+export type ScheduleEventType = 'treino' | 'jogo' | 'avaliacao';
+
+export type ScheduleEventStatus = 'agendado' | 'confirmado' | 'concluido' | 'cancelado';
+
+export interface ScheduleEventRecord {
+  id: string;
+  clubId: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  eventType: ScheduleEventType;
+  subtypeLabel: string | null;
+  title: string;
+  eventDate: string;
+  startTime: string;
+  endTime: string | null;
+  location: string;
+  responsibleName: string | null;
+  competitionOrContext: string | null;
+  opponentName: string | null;
+  expectedAthletes: number | null;
+  confirmedAthletes: number | null;
+  status: ScheduleEventStatus;
+  notes: string | null;
+  createdByUserId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ScheduleFeaturedAthlete {
+  id: string;
+  fullName: string;
+  shirtName: string | null;
+  jerseyNumber: number | null;
+  primaryPosition: TacticalPosition;
+  photoStorageKey: string | null;
+  aptitudeStatus: AptitudeStatus | null;
+}
+
+export interface SchedulePendingBiometricAlert {
+  athleteId: string;
+  athleteName: string;
+  jerseyNumber: number | null;
+  categoryName: string | null;
+  pendingFieldsCount: number;
+  summaryLabel: string;
+}
+
+export interface ScheduleOverviewResponse {
+  range: {
+    fromDate: string;
+    toDate: string;
+  };
+  kpis: {
+    treinosCount: number;
+    jogosCount: number;
+    avaliacoesCount: number;
+    avgAttendancePct: number | null;
+    totalConfirmedAthletes: number;
+    totalExpectedAthletes: number;
+    activeAthletesCount: number;
+  };
+  events: ScheduleEventRecord[];
+  nextOfficialMatch: {
+    event: ScheduleEventRecord;
+    featuredAthletes: ScheduleFeaturedAthlete[];
+  } | null;
+  upcomingEvaluations: ScheduleEventRecord[];
+  pendingBiometricAlerts: SchedulePendingBiometricAlert[];
+}

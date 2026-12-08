@@ -4,6 +4,7 @@ import {
   Award,
   BarChart3,
   Building2,
+  CalendarDays,
   Camera,
   GitCompareArrows,
   LogOut,
@@ -26,6 +27,7 @@ import { ClubAccessModal } from './components/ClubAccessModal';
 import { HubScoutView } from './components/HubScoutView';
 import { Modal } from './components/Modal';
 import { RegistrationGrowthView } from './components/RegistrationGrowthView';
+import { ScheduleAgendaView } from './components/ScheduleAgendaView';
 import { AthleteAvatar, ClubLogoBadge } from './components/ScoutVisualPrimitives';
 import { SquadOverviewView } from './components/SquadOverviewView';
 import { EmptyStateCard, ErrorAlertCard, LoadingCardGrid } from './components/StateFeedback';
@@ -51,6 +53,7 @@ import type {
 
 type ModuleTab =
   | 'elenco'
+  | 'agenda'
   | 'perfil_atleta'
   | 'comparacao'
   | 'hub_scout'
@@ -62,6 +65,7 @@ const ALL_POSITIONS = Object.keys(POSITION_LABELS) as TacticalPosition[];
 
 const NAV_TABS: Array<{ id: ModuleTab; label: string; icon: typeof BarChart3 }> = [
   { id: 'elenco', label: 'Elenco', icon: Users },
+  { id: 'agenda', label: 'Agenda', icon: CalendarDays },
   { id: 'perfil_atleta', label: 'Perfil do Atleta', icon: User },
   { id: 'comparacao', label: 'Comparar', icon: GitCompareArrows },
   { id: 'hub_scout', label: 'Hub / Scout', icon: BarChart3 },
@@ -295,7 +299,15 @@ function AppWorkspace() {
   }
 
   const activeAthlete = athletes.find((a) => a.id === selectedAthleteId) ?? null;
-  const isSingleAthleteTab = activeTab !== 'elenco' && activeTab !== 'comparacao';
+  const isSingleAthleteTab =
+    activeTab !== 'elenco' && activeTab !== 'comparacao' && activeTab !== 'agenda';
+  const canManageSchedule = activeRoles.some(
+    (r) =>
+      r === 'coordenador_tecnico' ||
+      r === 'diretor' ||
+      r === 'scout_analista' ||
+      r === 'medico_fisiologia',
+  );
 
   return (
     <div className="min-h-screen bg-canvas-bg text-on-canvas-bg">
@@ -509,6 +521,17 @@ function AppWorkspace() {
             }}
             onOpenNewAthlete={openNewAthleteModal}
             refreshSignal={squadRefreshSignal}
+          />
+        ) : activeTab === 'agenda' ? (
+          <ScheduleAgendaView
+            context={apiContext}
+            categories={categories}
+            canEdit={canManageSchedule}
+            onNavigateAthleteTab={(athleteId, tab) => {
+              setSelectedAthleteId(athleteId);
+              setActiveTab(tab);
+            }}
+            onNavigateClubTab={(tab) => setActiveTab(tab)}
           />
         ) : activeTab === 'comparacao' ? (
           <AthleteComparisonView

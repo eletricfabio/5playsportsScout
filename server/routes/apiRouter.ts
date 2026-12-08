@@ -60,6 +60,12 @@ import {
   updateMatchHandler,
 } from '../controllers/performanceController.ts';
 import {
+  createScheduleEventHandler,
+  deleteScheduleEventHandler,
+  getScheduleOverviewHandler,
+  updateScheduleEventHandler,
+} from '../controllers/scheduleController.ts';
+import {
   compareAthletesHandler,
   getAthleteProfileOverviewHandler,
   getSquadOverviewHandler,
@@ -110,6 +116,7 @@ import {
   createLgpdConsentSchema,
   createMatchScoutSchema,
   createOnboardingClubSchema,
+  createScheduleEventSchema,
   createTrophySchema,
   grantMembershipSchema,
   importUploadBodySchema,
@@ -123,6 +130,7 @@ import {
   paginationQuerySchema,
   recalculateAnalyticsBodySchema,
   revokeLgpdConsentSchema,
+  scheduleOverviewQuerySchema,
   scoutMetricsQuerySchema,
   squadOverviewQuerySchema,
   updateAthleteSchema,
@@ -132,6 +140,7 @@ import {
   updateInjurySchema,
   updateMatchScoutSchema,
   updateProfileSchema,
+  updateScheduleEventSchema,
   uuidParamSchema,
   verifyDocumentSchema,
 } from '../validators/schemas.ts';
@@ -307,6 +316,34 @@ apiRouter.get(
   '/squad/overview',
   validateRequest({ query: squadOverviewQuerySchema }),
   getSquadOverviewHandler,
+);
+
+// --- Schedule, Events & Training Sessions ---
+apiRouter.get(
+  '/schedule/overview',
+  validateRequest({ query: scheduleOverviewQuerySchema }),
+  getScheduleOverviewHandler,
+);
+
+apiRouter.post(
+  '/schedule/events',
+  requireRoles('coordenador_tecnico', 'diretor', 'scout_analista', 'medico_fisiologia'),
+  validateRequest({ body: createScheduleEventSchema }),
+  createScheduleEventHandler,
+);
+
+apiRouter.patch(
+  '/schedule/events/:eventId',
+  requireRoles('coordenador_tecnico', 'diretor', 'scout_analista', 'medico_fisiologia'),
+  validateRequest({ params: uuidParamSchema('eventId'), body: updateScheduleEventSchema }),
+  updateScheduleEventHandler,
+);
+
+apiRouter.delete(
+  '/schedule/events/:eventId',
+  requireRoles('coordenador_tecnico', 'diretor', 'scout_analista', 'medico_fisiologia'),
+  validateRequest({ params: uuidParamSchema('eventId') }),
+  deleteScheduleEventHandler,
 );
 
 // --- Athletes, Guardians, LGPD & Documents ---

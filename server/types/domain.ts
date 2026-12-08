@@ -161,6 +161,17 @@ export const AUDIT_ACTIONS = [
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
+export const SCHEDULE_EVENT_TYPES = ['treino', 'jogo', 'avaliacao'] as const;
+export type ScheduleEventType = (typeof SCHEDULE_EVENT_TYPES)[number];
+
+export const SCHEDULE_EVENT_STATUSES = [
+  'agendado',
+  'confirmado',
+  'concluido',
+  'cancelado',
+] as const;
+export type ScheduleEventStatus = (typeof SCHEDULE_EVENT_STATUSES)[number];
+
 export interface UserMembership {
   id: string;
   userId: string;

@@ -15,6 +15,8 @@ import {
   MATCH_PHASES,
   PITCH_ZONES,
   RBAC_ROLES,
+  SCHEDULE_EVENT_STATUSES,
+  SCHEDULE_EVENT_TYPES,
   SHOOTING_LEGS,
   SHOT_OUTCOMES,
   TACTICAL_POSITIONS,
@@ -814,3 +816,76 @@ export const listAuditLogsQuerySchema = paginationQuerySchema.extend({
   fromDate: isoDateTimeSchema.optional(),
   toDate: isoDateTimeSchema.optional(),
 });
+
+// --- Club Schedule Events (Agenda Semanal & Treinos) ---
+
+const timeHhMmSchema = z
+  .string()
+  .trim()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Horário deve estar no formato HH:MM (00:00–23:59).');
+
+export const scheduleOverviewQuerySchema = z.object({
+  fromDate: dateOnlySchema,
+  toDate: dateOnlySchema,
+  eventType: z.enum(SCHEDULE_EVENT_TYPES).optional(),
+  categoryId: z.string().uuid().optional(),
+});
+
+export const createScheduleEventSchema = z
+  .object({
+    categoryId: z.string().uuid().nullable().optional().default(null),
+    eventType: z.enum(SCHEDULE_EVENT_TYPES),
+    subtypeLabel: z.string().trim().max(60).nullable().optional(),
+    title: z.string().trim().min(2).max(180),
+    eventDate: dateOnlySchema,
+    startTime: timeHhMmSchema,
+    endTime: timeHhMmSchema.nullable().optional(),
+    location: z.string().trim().min(2).max(180),
+    responsibleName: z.string().trim().max(120).nullable().optional(),
+    competitionOrContext: z.string().trim().max(120).nullable().optional(),
+    opponentName: z.string().trim().max(120).nullable().optional(),
+    expectedAthletes: z.number().int().min(0).max(500).nullable().optional(),
+    confirmedAthletes: z.number().int().min(0).max(500).nullable().optional(),
+    status: z.enum(SCHEDULE_EVENT_STATUSES).default('agendado'),
+    notes: z.string().trim().max(1000).nullable().optional(),
+  })
+  .refine(
+    (d) =>
+      d.expectedAthletes == null ||
+      d.confirmedAthletes == null ||
+      d.confirmedAthletes <= d.expectedAthletes,
+    {
+      message: 'confirmedAthletes não pode superar expectedAthletes.',
+      path: ['confirmedAthletes'],
+    },
+  );
+
+export const updateScheduleEventSchema = z
+  .object({
+    categoryId: z.string().uuid().nullable().optional(),
+    eventType: z.enum(SCHEDULE_EVENT_TYPES).optional(),
+    subtypeLabel: z.string().trim().max(60).nullable().optional(),
+    title: z.string().trim().min(2).max(180).optional(),
+    eventDate: dateOnlySchema.optional(),
+    startTime: timeHhMmSchema.optional(),
+    endTime: timeHhMmSchema.nullable().optional(),
+    location: z.string().trim().min(2).max(180).optional(),
+    responsibleName: z.string().trim().max(120).nullable().optional(),
+    competitionOrContext: z.string().trim().max(120).nullable().optional(),
+    opponentName: z.string().trim().max(120).nullable().optional(),
+    expectedAthletes: z.number().int().min(0).max(500).nullable().optional(),
+    confirmedAthletes: z.number().int().min(0).max(500).nullable().optional(),
+    status: z.enum(SCHEDULE_EVENT_STATUSES).optional(),
+    notes: z.string().trim().max(1000).nullable().optional(),
+  })
+  .refine(
+    (d) =>
+      d.expectedAthletes == null ||
+      d.confirmedAthletes == null ||
+      d.confirmedAthletes <= d.expectedAthletes,
+    {
+      message: 'confirmedAthletes não pode superar expectedAthletes.',
+      path: ['confirmedAthletes'],
+    },
+  );
+
