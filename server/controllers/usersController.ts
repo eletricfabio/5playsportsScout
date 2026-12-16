@@ -4,6 +4,7 @@ import { recordAuditTrail } from '../middlewares/auth.ts';
 import {
   createClubInvitation,
   createClubWithDirector,
+  deactivateClubById,
   findClubInvitationById,
   findClubSummaryById,
   grantClubMembership,
@@ -15,12 +16,19 @@ import {
   revokeClubInvitation,
   revokeClubMembership,
   syncFirebaseSessionUser,
+  updateClubDetails,
   updateClubLogo,
   updateUserProfile,
 } from '../repositories/usersRepository.ts';
 import { dispatchClubInvitationEmail } from '../services/emailService.ts';
 import type { RbacRole } from '../types/domain.ts';
-import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from '../utils/errors.ts';
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  UnauthorizedError,
+  ValidationError,
+} from '../utils/errors.ts';
 import {
   bufferToValidatedImageDataUri,
   validateImageStorageValue,
@@ -141,6 +149,33 @@ export async function listMyClubsHandler(
   }
 }
 
+interface ClubRequestPayload {
+  name?: string;
+  shortCode?: string;
+  country?: string;
+  city?: string | null;
+  stateUf?: string | null;
+  logoStorageKey?: string | null;
+  legalName?: string | null;
+  cnpj?: string | null;
+  isSaf?: boolean;
+  clubSize?: string | null;
+  competitionSeries?: string | null;
+  competitionDivision?: string | null;
+  accessTier?: string | null;
+  responsibleName?: string | null;
+  responsibleRole?: string | null;
+  responsiblePhone?: string | null;
+  responsibleEmail?: string | null;
+  postalCode?: string | null;
+  streetAddress?: string | null;
+  addressNumber?: string | null;
+  addressComplement?: string | null;
+  neighborhood?: string | null;
+  trainingCenterName?: string | null;
+  trainingCenterAddress?: string | null;
+}
+
 export async function createOnboardingClubHandler(
   req: Request,
   res: Response,
@@ -150,13 +185,10 @@ export async function createOnboardingClubHandler(
     if (!req.authUser) {
       throw new UnauthorizedError();
     }
-    const body = req.body as {
+    const body = req.body as ClubRequestPayload & {
       name: string;
       shortCode: string;
       country: string;
-      city: string | null;
-      stateUf: string | null;
-      logoStorageKey?: string | null;
     };
 
     const validatedLogo = validateImageStorageValue(body.logoStorageKey ?? null);
@@ -168,6 +200,24 @@ export async function createOnboardingClubHandler(
       city: body.city ?? null,
       stateUf: body.stateUf ? body.stateUf.toUpperCase() : null,
       logoStorageKey: validatedLogo,
+      legalName: body.legalName ?? null,
+      cnpj: body.cnpj ?? null,
+      isSaf: body.isSaf ?? false,
+      clubSize: body.clubSize ?? null,
+      competitionSeries: body.competitionSeries ?? null,
+      competitionDivision: body.competitionDivision ?? null,
+      accessTier: body.accessTier ?? null,
+      responsibleName: body.responsibleName ?? null,
+      responsibleRole: body.responsibleRole ?? null,
+      responsiblePhone: body.responsiblePhone ?? null,
+      responsibleEmail: body.responsibleEmail ?? null,
+      postalCode: body.postalCode ?? null,
+      streetAddress: body.streetAddress ?? null,
+      addressNumber: body.addressNumber ?? null,
+      addressComplement: body.addressComplement ?? null,
+      neighborhood: body.neighborhood ?? null,
+      trainingCenterName: body.trainingCenterName ?? null,
+      trainingCenterAddress: body.trainingCenterAddress ?? null,
       directorUserId: req.authUser.id,
     });
 
@@ -178,12 +228,191 @@ export async function createOnboardingClubHandler(
       changesJson: {
         name: club.name,
         shortCode: club.shortCode,
+        isSaf: club.isSaf,
         hasLogo: Boolean(validatedLogo),
         onboardingDirectorUserId: req.authUser.id,
       },
     });
 
     res.status(201).json({ data: club });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function createManagedClubHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.authUser) {
+      throw new UnauthorizedError();
+    }
+
+    const eligibleRoles = req.authUser.memberships.filter(
+      (m) => m.isActive && (m.role === 'diretor' || m.role === 'coordenador_tecnico'),
+    );
+    if (eligibleRoles.length === 0) {
+      throw new ForbiddenError(
+        'Apenas Diretores ou Coordenadores Técnicos podem cadastrar novos clubes.',
+        'INSUFFICIENT_ROLE',
+      );
+    }
+
+    const creatorRole: 'diretor' | 'coordenador_tecnico' = eligibleRoles.some(
+      (m) => m.role === 'diretor',
+    )
+      ? 'diretor'
+      : 'coordenador_tecnico';
+
+    const body = req.body as ClubRequestPayload & {
+      name: string;
+      shortCode: string;
+      country: string;
+    };
+
+    const validatedLogo = validateImageStorageValue(body.logoStorageKey ?? null);
+
+    const club = await createClubWithDirector({
+      name: body.name,
+      shortCode: body.shortCode,
+      country: body.country || 'Brasil',
+      city: body.city ?? null,
+      stateUf: body.stateUf ? body.stateUf.toUpperCase() : null,
+      logoStorageKey: validatedLogo,
+      legalName: body.legalName ?? null,
+      cnpj: body.cnpj ?? null,
+      isSaf: body.isSaf ?? false,
+      clubSize: body.clubSize ?? null,
+      competitionSeries: body.competitionSeries ?? null,
+      competitionDivision: body.competitionDivision ?? null,
+      accessTier: body.accessTier ?? null,
+      responsibleName: body.responsibleName ?? null,
+      responsibleRole: body.responsibleRole ?? null,
+      responsiblePhone: body.responsiblePhone ?? null,
+      responsibleEmail: body.responsibleEmail ?? null,
+      postalCode: body.postalCode ?? null,
+      streetAddress: body.streetAddress ?? null,
+      addressNumber: body.addressNumber ?? null,
+      addressComplement: body.addressComplement ?? null,
+      neighborhood: body.neighborhood ?? null,
+      trainingCenterName: body.trainingCenterName ?? null,
+      trainingCenterAddress: body.trainingCenterAddress ?? null,
+      directorUserId: req.authUser.id,
+      creatorRole,
+    });
+
+    await recordAuditTrail(req, {
+      action: 'CREATE',
+      resourceTable: 'clubs',
+      resourceId: club.id,
+      changesJson: {
+        name: club.name,
+        shortCode: club.shortCode,
+        isSaf: club.isSaf,
+        hasLogo: Boolean(validatedLogo),
+        creatorRole,
+      },
+    });
+
+    res.status(201).json({ data: club });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateClubHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const clubId = req.clubContext!.clubId;
+    const body = req.body as ClubRequestPayload;
+
+    const validatedLogo =
+      body.logoStorageKey !== undefined ? validateImageStorageValue(body.logoStorageKey) : undefined;
+
+    const updated = await updateClubDetails(clubId, {
+      name: body.name,
+      shortCode: body.shortCode,
+      country: body.country,
+      city: body.city,
+      stateUf: body.stateUf,
+      logoStorageKey: validatedLogo,
+      legalName: body.legalName,
+      cnpj: body.cnpj,
+      isSaf: body.isSaf,
+      clubSize: body.clubSize,
+      competitionSeries: body.competitionSeries,
+      competitionDivision: body.competitionDivision,
+      accessTier: body.accessTier,
+      responsibleName: body.responsibleName,
+      responsibleRole: body.responsibleRole,
+      responsiblePhone: body.responsiblePhone,
+      responsibleEmail: body.responsibleEmail,
+      postalCode: body.postalCode,
+      streetAddress: body.streetAddress,
+      addressNumber: body.addressNumber,
+      addressComplement: body.addressComplement,
+      neighborhood: body.neighborhood,
+      trainingCenterName: body.trainingCenterName,
+      trainingCenterAddress: body.trainingCenterAddress,
+    });
+
+    if (!updated) {
+      throw new NotFoundError('Clube não encontrado ou já desativado.', 'CLUB_NOT_FOUND');
+    }
+
+    await recordAuditTrail(req, {
+      action: 'UPDATE',
+      resourceTable: 'clubs',
+      resourceId: clubId,
+      changesJson: {
+        updatedFields: Object.keys(body),
+        name: updated.name,
+        shortCode: updated.shortCode,
+      },
+    });
+
+    res.status(200).json({ data: updated });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteClubHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const clubId = req.clubContext!.clubId;
+    const deleted = await deactivateClubById(clubId);
+    if (!deleted) {
+      throw new NotFoundError('Clube não encontrado ou já excluído.', 'CLUB_NOT_FOUND');
+    }
+
+    await recordAuditTrail(req, {
+      action: 'DELETE',
+      resourceTable: 'clubs',
+      resourceId: clubId,
+      changesJson: {
+        deactivated: true,
+        name: deleted.name,
+        shortCode: deleted.shortCode,
+      },
+    });
+
+    res.status(200).json({
+      data: {
+        id: deleted.id,
+        name: deleted.name,
+        shortCode: deleted.shortCode,
+        deleted: true,
+      },
+    });
   } catch (err) {
     next(err);
   }

@@ -5,6 +5,7 @@ import {
   createAthleteDocument,
   createGuardian,
   createLgpdConsent,
+  deactivateAthleteById,
   findAthleteById,
   listAthleteDocuments,
   listAthletes,
@@ -166,6 +167,35 @@ export async function updateAthleteHandler(
     });
 
     res.status(200).json({ data: updated });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteAthleteHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const clubId = req.clubContext!.clubId;
+    const deleted = await deactivateAthleteById(req.params.athleteId, clubId);
+    if (!deleted) {
+      throw new NotFoundError('Atleta não encontrado ou já excluído.', 'ATHLETE_NOT_FOUND');
+    }
+
+    await recordAuditTrail(req, {
+      action: 'DELETE',
+      resourceTable: 'athletes',
+      resourceId: deleted.id,
+      athleteId: deleted.id,
+      changesJson: {
+        fullName: deleted.fullName,
+        externalCode: deleted.externalCode,
+      },
+    });
+
+    res.status(200).json({ data: deleted });
   } catch (err) {
     next(err);
   }

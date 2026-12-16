@@ -515,7 +515,7 @@ export async function createPhysicalSessionsBatch(params: {
     }>(
       `SELECT id, primary_category_id
        FROM public.athletes
-       WHERE club_id = $1 AND id = ANY($2::uuid[])`,
+       WHERE club_id = $1 AND is_active = TRUE AND id = ANY($2::uuid[])`,
       [params.clubId, athleteIds],
     );
 
@@ -719,7 +719,7 @@ export async function getPhysicalSquadOverview(
   const { references } = await getPhysicalReferencesForClub(clubId);
 
   const values: unknown[] = [clubId];
-  const conditions: string[] = ['s.club_id = $1'];
+  const conditions: string[] = ['s.club_id = $1', 'a.is_active = TRUE'];
 
   if (options.categoryId) {
     values.push(options.categoryId);
@@ -939,7 +939,7 @@ export async function getAthletePhysicalAnalysis(
             a.primary_category_id, c.name AS category_name, a.primary_position
      FROM public.athletes a
      LEFT JOIN public.categories c ON c.id = a.primary_category_id
-     WHERE a.id = $1 AND a.club_id = $2`,
+     WHERE a.id = $1 AND a.club_id = $2 AND a.is_active = TRUE`,
     [athleteId, clubId],
   );
 

@@ -27,12 +27,14 @@
   --color-bi-blue: #1D4ED8;
   --color-bi-blue-soft: #EFF6FF;
   --color-pitch-turf: #15803D;
+  --color-on-pitch-turf: #FFFFFF;
   --color-success: #006D30;
   --color-success-bg: #ECFDF5;
   --color-warning: #D97706;
   --color-warning-bg: #FFEDE3;
   --color-on-warning-bg: #4D2600;
   --color-danger: #BF0715;
+  --color-on-danger: #FFFFFF;
   --color-danger-bg: #FEF2F2;
 
   --font-display: "Archivo", sans-serif;

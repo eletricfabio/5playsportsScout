@@ -1,7 +1,7 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import {
-  Building2,
   Camera,
+  Check,
   ChevronRight,
   Eye,
   EyeOff,
@@ -10,6 +10,7 @@ import {
   MailCheck,
   Palette,
   Plus,
+  Settings2,
   Trash2,
 } from 'lucide-react';
 import { useAuthSession } from '../contexts/AuthSessionContext';
@@ -24,6 +25,7 @@ import {
 import { formatCategoryOptionLabel, ROLE_LABELS } from '../lib/formatters';
 import { prepareCompressedImageUpload } from '../lib/imageUpload';
 import type { ClubSummary } from '../types/api';
+import { ClubsManagementSubPage } from './ClubsManagementSubPage';
 import { ClubLogoBadge } from './ScoutVisualPrimitives';
 import { ErrorAlertCard } from './StateFeedback';
 import { ThemeCustomizerModal } from './ThemeCustomizerModal';
@@ -81,6 +83,9 @@ export function AuthClubGate() {
   const [checkingVerification, setCheckingVerification] = useState(false);
   const [verificationStatusNotice, setVerificationStatusNotice] = useState<string | null>(null);
   const [themeModalOpen, setThemeModalOpen] = useState(false);
+
+  // Dedicated Club Management Sub-Page for Diretor & Coordenador Técnico
+  const [showClubsManagerPage, setShowClubsManagerPage] = useState(false);
 
   const isAuthenticating = submittingMethod !== null;
 
@@ -235,6 +240,35 @@ export function AuthClubGate() {
       ? authUser.memberships.filter((m) => m.clubId === selectedClubId && m.isActive)
       : [];
 
+  const canCreateClub = Boolean(
+    authUser?.memberships.some(
+      (m) => m.isActive && (m.role === 'diretor' || m.role === 'coordenador_tecnico'),
+    ),
+  );
+
+  function canManageClubById(clubId: string): boolean {
+    return Boolean(
+      authUser?.memberships.some(
+        (m) =>
+          m.clubId === clubId &&
+          m.isActive &&
+          (m.role === 'diretor' || m.role === 'coordenador_tecnico'),
+      ),
+    );
+  }
+
+  const selectedClub = clubs.find((c) => c.id === selectedClubId) ?? clubs[0] ?? null;
+
+  const isClubsSubPageActive = Boolean(
+    isFirebaseConfigured &&
+      !firebaseInitError &&
+      firebaseUser &&
+      !sessionLoading &&
+      !sessionError &&
+      clubs.length > 0 &&
+      showClubsManagerPage,
+  );
+
   const firebaseEmailVerified = sessionMeta?.emailVerified ?? firebaseUser?.emailVerified ?? true;
   const hasSessionLookupError = Boolean(sessionError);
   const isAuthUnauthorized = sessionError instanceof ApiError && sessionError.status === 401;
@@ -290,8 +324,39 @@ export function AuthClubGate() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-xl px-4 py-10 sm:px-6">
-        <section className="rounded-md border border-border-subtle bg-card-surface p-6">
+      <main
+        className={
+          isClubsSubPageActive
+            ? 'mx-auto max-w-6xl px-4 py-8 sm:px-6'
+            : 'mx-auto max-w-xl px-4 py-10 sm:px-6'
+        }
+      >
+        {isClubsSubPageActive ? (
+          <ClubsManagementSubPage
+            clubs={clubs}
+            initialClubId={selectedClubId}
+            initialMode="edit"
+            canCreateClub={canCreateClub}
+            canManageClubId={canManageClubById}
+            backLabel="Voltar à Seleção de Clube"
+            onBack={() => setShowClubsManagerPage(false)}
+            onSelectClub={(clubId) => {
+              setSelectedClubId(clubId);
+              setShowClubsManagerPage(false);
+            }}
+            onCreated={async (created) => {
+              await syncSession();
+              setSelectedClubId(created.id);
+            }}
+            onUpdated={async () => {
+              await syncSession();
+            }}
+            onDeleted={async () => {
+              await syncSession();
+            }}
+          />
+        ) : (
+          <section className="rounded-md border border-border-subtle bg-card-surface p-6">
           {!isFirebaseConfigured || firebaseInitError ? (
             <div className="space-y-4">
               <h2 className="font-display text-lg font-bold text-on-card-surface">
@@ -791,46 +856,78 @@ export function AuthClubGate() {
                   )}
 
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wide text-text-secondary">
-                      1. Selecione o Clube
-                    </label>
-                    <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                      {clubs.map((club) => {
-                        const isSelected = club.id === selectedClubId;
-                        return (
-                          <button
-                            key={club.id}
-                            type="button"
-                            onClick={() => setSelectedClubId(club.id)}
-                            className={`flex items-center justify-between rounded-md border p-3 text-left transition ${
-                              isSelected
-                                ? 'border-header-dark bg-gold-soft/45'
-                                : 'border-border-subtle bg-card-surface hover:bg-surface-subtle'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5">
-                              <ClubLogoBadge
-                                logoStorageKey={club.logoStorageKey}
-                                shortCode={club.shortCode}
-                                name={club.name}
-                                size="md"
-                              />
-                              <div>
-                                <p className="text-sm font-bold text-on-card-surface">
-                                  {club.name}
-                                </p>
-                                <p className="text-xs text-text-muted">
-                                  {[club.city, club.stateUf, club.country]
-                                    .filter(Boolean)
-                                    .join(' · ')}
-                                </p>
-                              </div>
-                            </div>
-                            <Building2 className="h-4 w-4 shrink-0 text-text-muted" />
-                          </button>
-                        );
-                      })}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label
+                        htmlFor="gate-club"
+                        className="block text-xs font-bold uppercase tracking-wide text-text-secondary"
+                      >
+                        1. Selecione o Clube ({clubs.length})
+                      </label>
+                      {canCreateClub && (
+                        <button
+                          type="button"
+                          onClick={() => setShowClubsManagerPage(true)}
+                          className="inline-flex items-center gap-1.5 rounded border border-border-strong bg-card-surface px-2.5 py-1 text-xs font-bold text-on-card-surface hover:bg-surface-subtle"
+                        >
+                          <Settings2 className="h-3.5 w-3.5 text-header-dark" />
+                          Gerenciar Clubes
+                        </button>
+                      )}
                     </div>
+
+                    {clubs.length > 1 && (
+                      <select
+                        id="gate-club"
+                        value={selectedClub?.id ?? ''}
+                        onChange={(e) => setSelectedClubId(e.target.value || null)}
+                        className="mt-2 w-full rounded border border-border-strong bg-card-surface px-3 py-2 text-sm text-on-card-surface focus:border-header-dark focus:outline-none"
+                      >
+                        {clubs.map((club) => (
+                          <option key={club.id} value={club.id}>
+                            {club.name} ({club.shortCode})
+                            {club.city
+                              ? ` · ${club.city}${club.stateUf ? `/${club.stateUf}` : ''}`
+                              : ''}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {selectedClub && (
+                      <div className="mt-2 flex items-center justify-between gap-2.5 rounded-md border border-header-dark bg-gold-soft/45 p-2.5">
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <ClubLogoBadge
+                            logoStorageKey={selectedClub.logoStorageKey}
+                            shortCode={selectedClub.shortCode}
+                            name={selectedClub.name}
+                            size="md"
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <p className="truncate text-sm font-bold text-on-card-surface">
+                                {selectedClub.name}
+                              </p>
+                              {selectedClub.isSaf && (
+                                <span className="shrink-0 rounded bg-pitch-turf px-1 py-0.5 text-[9px] font-bold text-white">
+                                  SAF
+                                </span>
+                              )}
+                            </div>
+                            <p className="truncate text-xs text-text-muted">
+                              {[
+                                selectedClub.competitionSeries,
+                                selectedClub.city,
+                                selectedClub.stateUf,
+                                selectedClub.country,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </p>
+                          </div>
+                        </div>
+                        <Check className="h-4 w-4 shrink-0 text-header-dark" />
+                      </div>
+                    )}
                   </div>
 
                   {selectedClubId && (
@@ -885,6 +982,7 @@ export function AuthClubGate() {
             </div>
           )}
         </section>
+        )}
       </main>
 
       <ThemeCustomizerModal

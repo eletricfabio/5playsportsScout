@@ -32,6 +32,155 @@ export interface ClubSummary {
   stateUf: string | null;
   logoStorageKey: string | null;
   isActive: boolean;
+  legalName: string | null;
+  cnpj: string | null;
+  isSaf: boolean;
+  clubSize: string | null;
+  competitionSeries: string | null;
+  competitionDivision: string | null;
+  accessTier: string | null;
+  responsibleName: string | null;
+  responsibleRole: string | null;
+  responsiblePhone: string | null;
+  responsibleEmail: string | null;
+  postalCode: string | null;
+  streetAddress: string | null;
+  addressNumber: string | null;
+  addressComplement: string | null;
+  neighborhood: string | null;
+  trainingCenterName: string | null;
+  trainingCenterAddress: string | null;
+}
+
+export interface ClubInstitutionalInput {
+  legalName?: string | null;
+  cnpj?: string | null;
+  isSaf?: boolean;
+  clubSize?: string | null;
+  competitionSeries?: string | null;
+  competitionDivision?: string | null;
+  accessTier?: string | null;
+  responsibleName?: string | null;
+  responsibleRole?: string | null;
+  responsiblePhone?: string | null;
+  responsibleEmail?: string | null;
+  postalCode?: string | null;
+  streetAddress?: string | null;
+  addressNumber?: string | null;
+  addressComplement?: string | null;
+  neighborhood?: string | null;
+  trainingCenterName?: string | null;
+  trainingCenterAddress?: string | null;
+}
+
+interface ClubDbRow {
+  id: string;
+  name: string;
+  short_code: string;
+  country: string;
+  city: string | null;
+  state_uf: string | null;
+  logo_storage_key: string | null;
+  is_active: boolean;
+  legal_name: string | null;
+  cnpj: string | null;
+  is_saf: boolean | null;
+  club_size: string | null;
+  competition_series: string | null;
+  competition_division: string | null;
+  access_tier: string | null;
+  responsible_name: string | null;
+  responsible_role: string | null;
+  responsible_phone: string | null;
+  responsible_email: string | null;
+  postal_code: string | null;
+  street_address: string | null;
+  address_number: string | null;
+  address_complement: string | null;
+  neighborhood: string | null;
+  training_center_name: string | null;
+  training_center_address: string | null;
+}
+
+const CLUB_SELECT_COLUMNS = `
+  id, name, short_code, country, city, state_uf, logo_storage_key, is_active,
+  legal_name, cnpj, is_saf, club_size, competition_series, competition_division,
+  access_tier, responsible_name, responsible_role, responsible_phone, responsible_email,
+  postal_code, street_address, address_number, address_complement, neighborhood,
+  training_center_name, training_center_address
+`;
+
+const CLUB_SELECT_COLUMNS_ALIASED = `
+  c.id, c.name, c.short_code, c.country, c.city, c.state_uf, c.logo_storage_key, c.is_active,
+  c.legal_name, c.cnpj, c.is_saf, c.club_size, c.competition_series, c.competition_division,
+  c.access_tier, c.responsible_name, c.responsible_role, c.responsible_phone, c.responsible_email,
+  c.postal_code, c.street_address, c.address_number, c.address_complement, c.neighborhood,
+  c.training_center_name, c.training_center_address
+`;
+
+function mapClubRow(r: ClubDbRow): ClubSummary {
+  return {
+    id: r.id,
+    name: r.name,
+    shortCode: r.short_code,
+    country: r.country,
+    city: r.city,
+    stateUf: r.state_uf,
+    logoStorageKey: r.logo_storage_key,
+    isActive: r.is_active,
+    legalName: r.legal_name,
+    cnpj: r.cnpj,
+    isSaf: Boolean(r.is_saf),
+    clubSize: r.club_size,
+    competitionSeries: r.competition_series,
+    competitionDivision: r.competition_division,
+    accessTier: r.access_tier,
+    responsibleName: r.responsible_name,
+    responsibleRole: r.responsible_role,
+    responsiblePhone: r.responsible_phone,
+    responsibleEmail: r.responsible_email,
+    postalCode: r.postal_code,
+    streetAddress: r.street_address,
+    addressNumber: r.address_number,
+    addressComplement: r.address_complement,
+    neighborhood: r.neighborhood,
+    trainingCenterName: r.training_center_name,
+    trainingCenterAddress: r.training_center_address,
+  };
+}
+
+let clubProfileColumnsReadyPromise: Promise<void> | null = null;
+
+async function ensureClubProfileColumnsReady(): Promise<void> {
+  if (!clubProfileColumnsReadyPromise) {
+    clubProfileColumnsReadyPromise = dbQuery(`
+      ALTER TABLE public.clubs
+        ADD COLUMN IF NOT EXISTS legal_name VARCHAR(200),
+        ADD COLUMN IF NOT EXISTS cnpj VARCHAR(20),
+        ADD COLUMN IF NOT EXISTS is_saf BOOLEAN NOT NULL DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS club_size VARCHAR(60),
+        ADD COLUMN IF NOT EXISTS competition_series VARCHAR(60),
+        ADD COLUMN IF NOT EXISTS competition_division VARCHAR(60),
+        ADD COLUMN IF NOT EXISTS access_tier VARCHAR(80),
+        ADD COLUMN IF NOT EXISTS responsible_name VARCHAR(160),
+        ADD COLUMN IF NOT EXISTS responsible_role VARCHAR(80),
+        ADD COLUMN IF NOT EXISTS responsible_phone VARCHAR(32),
+        ADD COLUMN IF NOT EXISTS responsible_email VARCHAR(180),
+        ADD COLUMN IF NOT EXISTS postal_code VARCHAR(12),
+        ADD COLUMN IF NOT EXISTS street_address VARCHAR(200),
+        ADD COLUMN IF NOT EXISTS address_number VARCHAR(20),
+        ADD COLUMN IF NOT EXISTS address_complement VARCHAR(100),
+        ADD COLUMN IF NOT EXISTS neighborhood VARCHAR(100),
+        ADD COLUMN IF NOT EXISTS training_center_name VARCHAR(160),
+        ADD COLUMN IF NOT EXISTS training_center_address VARCHAR(300);
+    `)
+      .then(() => undefined)
+      .catch((err) => {
+        clubProfileColumnsReadyPromise = null;
+        throw err;
+      });
+  }
+  await clubProfileColumnsReadyPromise;
 }
 
 export interface CategorySummary {
@@ -250,19 +399,13 @@ export async function listUserAccessibleClubs(
   userId: string,
   client?: PoolClient,
 ): Promise<ClubSummary[]> {
-  const res = await dbQuery<{
-    id: string;
-    name: string;
-    short_code: string;
-    country: string;
-    city: string | null;
-    state_uf: string | null;
-    logo_storage_key: string | null;
-    is_active: boolean;
-  }>(
+  if (!client) {
+    await ensureClubProfileColumnsReady();
+  }
+  const res = await dbQuery<ClubDbRow>(
     `
     SELECT DISTINCT
-      c.id, c.name, c.short_code, c.country, c.city, c.state_uf, c.logo_storage_key, c.is_active
+      ${CLUB_SELECT_COLUMNS_ALIASED}
     FROM public.clubs c
     JOIN public.user_club_memberships m ON m.club_id = c.id
     WHERE m.user_id = $1
@@ -275,16 +418,7 @@ export async function listUserAccessibleClubs(
     client,
   );
 
-  return res.rows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    shortCode: r.short_code,
-    country: r.country,
-    city: r.city,
-    stateUf: r.state_uf,
-    logoStorageKey: r.logo_storage_key,
-    isActive: r.is_active,
-  }));
+  return res.rows.map(mapClubRow);
 }
 
 async function upsertAndLinkUserInTx(
@@ -582,6 +716,7 @@ async function grantBootstrapAdminMembershipsInTx(
 export async function syncFirebaseSessionUser(
   identity: VerifiedFirebaseIdentity,
 ): Promise<SyncedFirebaseSessionResult> {
+  await ensureClubProfileColumnsReady();
   return withTransaction(async (client) => {
     const dbUser = await upsertAndLinkUserInTx(client, identity);
 
@@ -914,39 +1049,66 @@ export async function revokeClubMembership(
   });
 }
 
-export async function createClubWithDirector(input: {
-  name: string;
-  shortCode: string;
-  country: string;
-  city: string | null;
-  stateUf: string | null;
-  logoStorageKey?: string | null;
-  directorUserId: string;
-}): Promise<ClubSummary> {
+export async function createClubWithDirector(
+  input: ClubInstitutionalInput & {
+    name: string;
+    shortCode: string;
+    country: string;
+    city: string | null;
+    stateUf: string | null;
+    logoStorageKey?: string | null;
+    directorUserId: string;
+    creatorRole?: 'diretor' | 'coordenador_tecnico';
+  },
+): Promise<ClubSummary> {
+  await ensureClubProfileColumnsReady();
+  const assignedRole: RbacRole =
+    input.creatorRole === 'coordenador_tecnico' ? 'coordenador_tecnico' : 'diretor';
   try {
     return await withTransaction(async (client) => {
-      const clubRes = await client.query<{
-        id: string;
-        name: string;
-        short_code: string;
-        country: string;
-        city: string | null;
-        state_uf: string | null;
-        logo_storage_key: string | null;
-        is_active: boolean;
-      }>(
+      const clubRes = await client.query<ClubDbRow>(
         `
-        INSERT INTO public.clubs (name, short_code, country, city, state_uf, logo_storage_key)
-        VALUES ($1, UPPER($2), $3, $4, $5, $6)
-        RETURNING id, name, short_code, country, city, state_uf, logo_storage_key, is_active
+        INSERT INTO public.clubs (
+          name, short_code, country, city, state_uf, logo_storage_key,
+          legal_name, cnpj, is_saf, club_size, competition_series, competition_division,
+          access_tier, responsible_name, responsible_role, responsible_phone, responsible_email,
+          postal_code, street_address, address_number, address_complement, neighborhood,
+          training_center_name, training_center_address
+        )
+        VALUES (
+          $1, UPPER($2), $3, $4, $5, $6,
+          $7, $8, $9, $10, $11, $12,
+          $13, $14, $15, $16, $17,
+          $18, $19, $20, $21, $22,
+          $23, $24
+        )
+        RETURNING ${CLUB_SELECT_COLUMNS}
         `,
         [
-          input.name,
-          input.shortCode,
-          input.country,
-          input.city,
-          input.stateUf,
+          input.name.trim(),
+          input.shortCode.trim(),
+          input.country.trim() || 'Brasil',
+          input.city ? input.city.trim() : null,
+          input.stateUf ? input.stateUf.trim().toUpperCase() : null,
           input.logoStorageKey ?? null,
+          input.legalName ?? null,
+          input.cnpj ?? null,
+          Boolean(input.isSaf),
+          input.clubSize ?? null,
+          input.competitionSeries ?? null,
+          input.competitionDivision ?? null,
+          input.accessTier ?? null,
+          input.responsibleName ?? null,
+          input.responsibleRole ?? null,
+          input.responsiblePhone ?? null,
+          input.responsibleEmail ?? null,
+          input.postalCode ?? null,
+          input.streetAddress ?? null,
+          input.addressNumber ?? null,
+          input.addressComplement ?? null,
+          input.neighborhood ?? null,
+          input.trainingCenterName ?? null,
+          input.trainingCenterAddress ?? null,
         ],
       );
       const club = clubRes.rows[0];
@@ -956,23 +1118,14 @@ export async function createClubWithDirector(input: {
         INSERT INTO public.user_club_memberships (
           user_id, club_id, category_id, role, is_active, granted_by_user_id
         )
-        VALUES ($1, $2, NULL, 'diretor', TRUE, $1)
+        VALUES ($1, $2, NULL, $3::public.rbac_role, TRUE, $1)
         `,
-        [input.directorUserId, club.id],
+        [input.directorUserId, club.id, assignedRole],
       );
 
       await ensureDefaultClubCategories(club.id, client);
 
-      return {
-        id: club.id,
-        name: club.name,
-        shortCode: club.short_code,
-        country: club.country,
-        city: club.city,
-        stateUf: club.state_uf,
-        logoStorageKey: club.logo_storage_key,
-        isActive: club.is_active,
-      };
+      return mapClubRow(club);
     });
   } catch (err) {
     if (getPgErrorCode(err) === '23505') {
@@ -985,40 +1138,153 @@ export async function createClubWithDirector(input: {
   }
 }
 
+export async function updateClubDetails(
+  clubId: string,
+  input: ClubInstitutionalInput & {
+    name?: string;
+    shortCode?: string;
+    country?: string;
+    city?: string | null;
+    stateUf?: string | null;
+    logoStorageKey?: string | null;
+  },
+): Promise<ClubSummary | null> {
+  await ensureClubProfileColumnsReady();
+  const sets: string[] = [];
+  const params: unknown[] = [];
+
+  const pushSet = (column: string, value: unknown) => {
+    params.push(value);
+    sets.push(`${column} = $${params.length}`);
+  };
+
+  if (input.name !== undefined) pushSet('name', input.name.trim());
+  if (input.shortCode !== undefined) {
+    params.push(input.shortCode.trim().toUpperCase());
+    sets.push(`short_code = UPPER($${params.length})`);
+  }
+  if (input.country !== undefined) pushSet('country', input.country.trim());
+  if (input.city !== undefined) pushSet('city', input.city ? input.city.trim() : null);
+  if (input.stateUf !== undefined) {
+    pushSet('state_uf', input.stateUf ? input.stateUf.trim().toUpperCase() : null);
+  }
+  if (input.logoStorageKey !== undefined) pushSet('logo_storage_key', input.logoStorageKey);
+  if (input.legalName !== undefined) pushSet('legal_name', input.legalName);
+  if (input.cnpj !== undefined) pushSet('cnpj', input.cnpj);
+  if (input.isSaf !== undefined) pushSet('is_saf', Boolean(input.isSaf));
+  if (input.clubSize !== undefined) pushSet('club_size', input.clubSize);
+  if (input.competitionSeries !== undefined) pushSet('competition_series', input.competitionSeries);
+  if (input.competitionDivision !== undefined) pushSet('competition_division', input.competitionDivision);
+  if (input.accessTier !== undefined) pushSet('access_tier', input.accessTier);
+  if (input.responsibleName !== undefined) pushSet('responsible_name', input.responsibleName);
+  if (input.responsibleRole !== undefined) pushSet('responsible_role', input.responsibleRole);
+  if (input.responsiblePhone !== undefined) pushSet('responsible_phone', input.responsiblePhone);
+  if (input.responsibleEmail !== undefined) pushSet('responsible_email', input.responsibleEmail);
+  if (input.postalCode !== undefined) pushSet('postal_code', input.postalCode);
+  if (input.streetAddress !== undefined) pushSet('street_address', input.streetAddress);
+  if (input.addressNumber !== undefined) pushSet('address_number', input.addressNumber);
+  if (input.addressComplement !== undefined) pushSet('address_complement', input.addressComplement);
+  if (input.neighborhood !== undefined) pushSet('neighborhood', input.neighborhood);
+  if (input.trainingCenterName !== undefined) pushSet('training_center_name', input.trainingCenterName);
+  if (input.trainingCenterAddress !== undefined) pushSet('training_center_address', input.trainingCenterAddress);
+
+  if (sets.length === 0) {
+    return findClubSummaryById(clubId);
+  }
+
+  params.push(clubId);
+  try {
+    const res = await dbQuery<ClubDbRow>(
+      `
+      UPDATE public.clubs
+      SET ${sets.join(', ')}
+      WHERE id = $${params.length} AND is_active = TRUE
+      RETURNING ${CLUB_SELECT_COLUMNS}
+      `,
+      params,
+    );
+    const r = res.rows[0];
+    return r ? mapClubRow(r) : null;
+  } catch (err) {
+    if (getPgErrorCode(err) === '23505' && input.shortCode) {
+      throw new ConflictError(
+        `Já existe um clube cadastrado com a sigla '${input.shortCode.trim().toUpperCase()}'.`,
+        'CLUB_CODE_EXISTS',
+      );
+    }
+    throw err;
+  }
+}
+
+export async function deactivateClubById(clubId: string): Promise<{
+  id: string;
+  name: string;
+  shortCode: string;
+} | null> {
+  return withTransaction(async (client) => {
+    const existingRes = await client.query<{
+      id: string;
+      name: string;
+      short_code: string;
+    }>(
+      `
+      SELECT id, name, short_code
+      FROM public.clubs
+      WHERE id = $1 AND is_active = TRUE
+      FOR UPDATE
+      `,
+      [clubId],
+    );
+
+    const target = existingRes.rows[0];
+    if (!target) {
+      return null;
+    }
+
+    // Preserve DB integrity (athletes FK RESTRICT & audit_logs) while freeing the unique short_code
+    await client.query(
+      `
+      UPDATE public.clubs
+      SET is_active = FALSE,
+          short_code = LEFT('X_' || REPLACE(id::TEXT, '-', ''), 12)
+      WHERE id = $1 AND is_active = TRUE
+      `,
+      [clubId],
+    );
+
+    await client.query(
+      `
+      UPDATE public.club_email_invitations
+      SET status = 'revogado'
+      WHERE club_id = $1 AND status = 'pendente'
+      `,
+      [clubId],
+    );
+
+    return {
+      id: target.id,
+      name: target.name,
+      shortCode: target.short_code,
+    };
+  });
+}
+
 export async function updateClubLogo(
   clubId: string,
   logoStorageKey: string | null,
 ): Promise<ClubSummary | null> {
-  const res = await dbQuery<{
-    id: string;
-    name: string;
-    short_code: string;
-    country: string;
-    city: string | null;
-    state_uf: string | null;
-    logo_storage_key: string | null;
-    is_active: boolean;
-  }>(
+  await ensureClubProfileColumnsReady();
+  const res = await dbQuery<ClubDbRow>(
     `
     UPDATE public.clubs
     SET logo_storage_key = $2
-    WHERE id = $1
-    RETURNING id, name, short_code, country, city, state_uf, logo_storage_key, is_active
+    WHERE id = $1 AND is_active = TRUE
+    RETURNING ${CLUB_SELECT_COLUMNS}
     `,
     [clubId, logoStorageKey],
   );
   const r = res.rows[0];
-  if (!r) return null;
-  return {
-    id: r.id,
-    name: r.name,
-    shortCode: r.short_code,
-    country: r.country,
-    city: r.city,
-    stateUf: r.state_uf,
-    logoStorageKey: r.logo_storage_key,
-    isActive: r.is_active,
-  };
+  return r ? mapClubRow(r) : null;
 }
 
 export interface ClubInvitationRecord {
@@ -1111,36 +1377,18 @@ export async function createClubInvitation(input: {
 }
 
 export async function findClubSummaryById(clubId: string): Promise<ClubSummary | null> {
-  const res = await dbQuery<{
-    id: string;
-    name: string;
-    short_code: string;
-    country: string;
-    city: string | null;
-    state_uf: string | null;
-    logo_storage_key: string | null;
-    is_active: boolean;
-  }>(
+  await ensureClubProfileColumnsReady();
+  const res = await dbQuery<ClubDbRow>(
     `
-    SELECT id, name, short_code, country, city, state_uf, logo_storage_key, is_active
+    SELECT ${CLUB_SELECT_COLUMNS}
     FROM public.clubs
-    WHERE id = $1
+    WHERE id = $1 AND is_active = TRUE
     LIMIT 1
     `,
     [clubId],
   );
   const r = res.rows[0];
-  if (!r) return null;
-  return {
-    id: r.id,
-    name: r.name,
-    shortCode: r.short_code,
-    country: r.country,
-    city: r.city,
-    stateUf: r.state_uf,
-    logoStorageKey: r.logo_storage_key,
-    isActive: r.is_active,
-  };
+  return r ? mapClubRow(r) : null;
 }
 
 export async function findClubInvitationById(

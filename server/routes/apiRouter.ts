@@ -7,6 +7,7 @@ import {
   createGuardianHandler,
   createLgpdConsentHandler,
   createTrophyHandler,
+  deleteAthleteHandler,
   deleteAthletePhotoHandler,
   deleteCareerSpellHandler,
   deleteTrophyHandler,
@@ -81,7 +82,9 @@ import {
 } from '../controllers/squadOverviewController.ts';
 import {
   createClubInvitationHandler,
+  createManagedClubHandler,
   createOnboardingClubHandler,
+  deleteClubHandler,
   deleteClubLogoHandler,
   getMeHandler,
   grantMembershipHandler,
@@ -95,6 +98,7 @@ import {
   revokeClubInvitationHandler,
   revokeMembershipHandler,
   syncSessionHandler,
+  updateClubHandler,
   uploadClubLogoHandler,
 } from '../controllers/usersController.ts';
 import {
@@ -117,6 +121,7 @@ import {
   createAthleteSchema,
   createBioimpedanceSchema,
   createCareerSpellSchema,
+  createClubSchema,
   createDocumentSchema,
   createFinishingEventSchema,
   createGrowthSchema,
@@ -148,6 +153,7 @@ import {
   updateAthleteSchema,
   updateBioimpedanceSchema,
   updateCareerSpellSchema,
+  updateClubSchema,
   updateGrowthSchema,
   updateInjurySchema,
   updateMatchScoutSchema,
@@ -246,6 +252,25 @@ apiRouter.post('/auth/logout', logoutSessionHandler);
 apiRouter.get('/me', getMeHandler);
 apiRouter.patch('/me', validateRequest({ body: updateProfileSchema }), patchMeHandler);
 apiRouter.get('/clubs', listMyClubsHandler);
+apiRouter.post(
+  '/clubs',
+  validateRequest({ body: createClubSchema }),
+  createManagedClubHandler,
+);
+apiRouter.patch(
+  '/clubs/:clubId',
+  validateRequest({ params: uuidParamSchema('clubId'), body: updateClubSchema }),
+  requireClubScope,
+  requireRoles('diretor', 'coordenador_tecnico'),
+  updateClubHandler,
+);
+apiRouter.delete(
+  '/clubs/:clubId',
+  validateRequest({ params: uuidParamSchema('clubId') }),
+  requireClubScope,
+  requireRoles('diretor', 'coordenador_tecnico'),
+  deleteClubHandler,
+);
 apiRouter.post(
   '/onboarding/clubs',
   validateRequest({ body: createOnboardingClubSchema }),
@@ -460,6 +485,14 @@ apiRouter.patch(
   validateRequest({ params: athleteIdParamSchema, body: updateAthleteSchema }),
   requireAthleteAccess(),
   updateAthleteHandler,
+);
+
+apiRouter.delete(
+  '/athletes/:athleteId',
+  requireRoles('diretor', 'coordenador_tecnico'),
+  validateRequest({ params: athleteIdParamSchema }),
+  requireAthleteAccess(),
+  deleteAthleteHandler,
 );
 
 apiRouter.post(

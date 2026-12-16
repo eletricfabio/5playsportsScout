@@ -115,9 +115,9 @@ export function evalPhysicalMetricClient(
 }
 
 export function semaphorePillClass(status: PhysicalSemaphore): string {
-  if (status === 'green') return 'bg-pitch-turf text-on-pitch-turf';
+  if (status === 'green') return 'bg-pitch-turf text-white';
   if (status === 'yellow') return 'bg-gold-accent text-on-gold-accent';
-  if (status === 'red') return 'bg-danger text-on-danger';
+  if (status === 'red') return 'bg-danger text-white';
   return 'bg-surface-subtle text-text-muted border border-border-subtle';
 }
 

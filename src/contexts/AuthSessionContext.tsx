@@ -47,6 +47,7 @@ interface AuthSessionContextValue {
   activeClub: ClubSummary | null;
   activeRoles: RbacRole[];
   canCreateAthlete: boolean;
+  canDeleteAthlete: boolean;
   canManageAccess: boolean;
   setSelectedClubId: (clubId: string | null) => void;
   setSelectedCategoryId: (categoryId: string | null) => void;
@@ -285,6 +286,9 @@ export function AuthSessionProvider({ children }: { children: ReactNode }) {
   const canCreateAthlete = activeRoles.some((r) =>
     ['coordenador_tecnico', 'diretor', 'scout_analista'].includes(r),
   );
+  const canDeleteAthlete = activeRoles.some((r) =>
+    ['coordenador_tecnico', 'diretor'].includes(r),
+  );
   const canManageAccess = activeRoles.some((r) =>
     ['coordenador_tecnico', 'diretor'].includes(r),
   );
@@ -306,6 +310,7 @@ export function AuthSessionProvider({ children }: { children: ReactNode }) {
       activeClub,
       activeRoles,
       canCreateAthlete,
+      canDeleteAthlete,
       canManageAccess,
       setSelectedClubId,
       setSelectedCategoryId,
@@ -337,6 +342,7 @@ export function AuthSessionProvider({ children }: { children: ReactNode }) {
       activeClub,
       activeRoles,
       canCreateAthlete,
+      canDeleteAthlete,
       canManageAccess,
       setSelectedClubId,
       updateClubInState,

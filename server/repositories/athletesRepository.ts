@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg';
-import { dbQuery } from '../db/pool.ts';
+import { dbQuery, withTransaction } from '../db/pool.ts';
 import type {
   DocumentType,
   DominantFoot,
@@ -205,7 +205,7 @@ export async function findAthleteById(
       a.created_at, a.updated_at
     FROM public.athletes a
     LEFT JOIN public.categories cat ON cat.id = a.primary_category_id
-    WHERE a.id = $1 AND a.club_id = $2
+    WHERE a.id = $1 AND a.club_id = $2 AND a.is_active = TRUE
     LIMIT 1
     `,
     [athleteId, clubId],
@@ -222,7 +222,7 @@ export async function findAthleteByExternalCode(
     `
     SELECT id, primary_category_id
     FROM public.athletes
-    WHERE club_id = $1 AND external_code = $2
+    WHERE club_id = $1 AND external_code = $2 AND is_active = TRUE
     LIMIT 1
     `,
     [clubId, externalCode],
@@ -354,13 +354,54 @@ export async function updateAthlete(
     `
     UPDATE public.athletes
     SET ${sets.join(', ')}
-    WHERE id = $${params.length - 1} AND club_id = $${params.length}
+    WHERE id = $${params.length - 1} AND club_id = $${params.length} AND is_active = TRUE
     RETURNING id
     `,
     params,
   );
   if (!res.rows[0]) return null;
   return findAthleteById(athleteId, clubId);
+}
+
+export async function deactivateAthleteById(
+  athleteId: string,
+  clubId: string,
+): Promise<{ id: string; fullName: string; externalCode: string } | null> {
+  return withTransaction(async (client) => {
+    const existingRes = await client.query<{
+      id: string;
+      full_name: string;
+      external_code: string;
+    }>(
+      `
+      SELECT id, full_name, external_code
+      FROM public.athletes
+      WHERE id = $1 AND club_id = $2 AND is_active = TRUE
+      FOR UPDATE
+      `,
+      [athleteId, clubId],
+    );
+
+    const target = existingRes.rows[0];
+    if (!target) return null;
+
+    await client.query(
+      `
+      UPDATE public.athletes
+      SET is_active = FALSE,
+          is_followed = FALSE,
+          external_code = LEFT('X_' || REPLACE(id::TEXT, '-', ''), 32)
+      WHERE id = $1 AND club_id = $2 AND is_active = TRUE
+      `,
+      [athleteId, clubId],
+    );
+
+    return {
+      id: target.id,
+      fullName: target.full_name,
+      externalCode: target.external_code,
+    };
+  });
 }
 
 // --- Guardians & LGPD ---

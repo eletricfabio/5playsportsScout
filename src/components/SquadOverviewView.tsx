@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   BarChart3,
   CheckSquare,
   GitCompareArrows,
   Plus,
   Search,
   Square,
+  Trash2,
   User,
   Users,
+  X,
 } from 'lucide-react';
 import { apiRequest, type ApiContextHeaders } from '../lib/apiClient';
 import {
@@ -20,8 +23,10 @@ import {
 import type {
   CategorySummary,
   SquadAptitudeFilter,
+  SquadOverviewAthleteItem,
   SquadOverviewResponse,
 } from '../types/api';
+import { Modal } from './Modal';
 import { AptitudeStatusBadge, AthleteAvatar } from './ScoutVisualPrimitives';
 import { EmptyStateCard, ErrorAlertCard, LoadingCardGrid } from './StateFeedback';
 
@@ -30,21 +35,25 @@ export function SquadOverviewView({
   categories,
   activeAthleteId,
   canCreateAthlete,
+  canDeleteAthlete,
   onSelectAthleteAndNavigate,
   onCompareAthletes,
   onOpenNewAthlete,
+  onAthleteDeleted,
   refreshSignal,
 }: {
   context: ApiContextHeaders;
   categories: CategorySummary[];
   activeAthleteId: string | null;
   canCreateAthlete: boolean;
+  canDeleteAthlete: boolean;
   onSelectAthleteAndNavigate: (
     athleteId: string,
     tab: 'perfil_atleta' | 'hub_scout' | 'bio_anamnese',
   ) => void;
   onCompareAthletes: (athleteAId: string, athleteBId?: string) => void;
   onOpenNewAthlete: () => void;
+  onAthleteDeleted?: (athleteId: string) => Promise<void> | void;
   refreshSignal: number;
 }) {
   const [data, setData] = useState<SquadOverviewResponse | null>(null);
@@ -56,6 +65,11 @@ export function SquadOverviewView({
   const [aptitude, setAptitude] = useState<SquadAptitudeFilter | ''>('');
   const [seasonYear, setSeasonYear] = useState<string>('');
   const [compareSelection, setCompareSelection] = useState<string[]>([]);
+
+  const [deleteTarget, setDeleteTarget] = useState<SquadOverviewAthleteItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<unknown>(null);
+  const [deletedAlertMessage, setDeletedAlertMessage] = useState<string | null>(null);
 
   useEffect(() => {
     setCategoryId(context.categoryId ?? '');
@@ -98,6 +112,34 @@ export function SquadOverviewView({
     });
   }
 
+  async function handleConfirmDeleteAthlete() {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+
+    const targetId = deleteTarget.id;
+    const targetName = deleteTarget.fullName;
+    const targetCode = deleteTarget.externalCode;
+
+    try {
+      await apiRequest(`/athletes/${targetId}`, {
+        method: 'DELETE',
+        context,
+      });
+      setDeleteTarget(null);
+      setCompareSelection((prev) => prev.filter((id) => id !== targetId));
+      setDeletedAlertMessage(
+        `Atleta "${targetName}" (${targetCode}) foi excluído do elenco ativo do clube.`,
+      );
+      await loadOverview();
+      await onAthleteDeleted?.(targetId);
+    } catch (err) {
+      setDeleteError(err);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   if (loading && !data) {
     return <LoadingCardGrid cards={4} />;
   }
@@ -112,6 +154,28 @@ export function SquadOverviewView({
 
   return (
     <div className="space-y-5">
+      {deletedAlertMessage && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-md border border-warning/50 bg-warning-bg px-4 py-3 text-xs font-bold text-on-warning-bg shadow-sm"
+        >
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
+            <span>
+              <strong>Alerta de Exclusão:</strong> {deletedAlertMessage}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDeletedAlertMessage(null)}
+            aria-label="Fechar alerta de exclusão"
+            className="rounded p-1 hover:bg-card-surface/60"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {Boolean(error) && <ErrorAlertCard error={error} onRetry={() => void loadOverview()} />}
 
       {/* Executive KPI Row (4 cards matching 5Play reference) */}
@@ -438,6 +502,20 @@ export function SquadOverviewView({
                           >
                             <GitCompareArrows className="h-3 w-3" />
                           </button>
+                          {canDeleteAthlete && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteError(null);
+                                setDeleteTarget(item);
+                              }}
+                              title={`Excluir atleta ${item.fullName}`}
+                              aria-label={`Excluir atleta ${item.fullName}`}
+                              className="inline-flex items-center whitespace-nowrap rounded border border-danger/30 bg-card-surface px-2 py-1 text-[11px] font-bold text-danger hover:bg-danger-bg"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -448,6 +526,68 @@ export function SquadOverviewView({
           </div>
         )}
       </article>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deleting) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
+        title="Excluir Atleta do Elenco"
+        subtitle={
+          deleteTarget
+            ? `${deleteTarget.fullName} · Matrícula ${deleteTarget.externalCode}`
+            : undefined
+        }
+        maxWidthClass="max-w-md"
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            {Boolean(deleteError) && <ErrorAlertCard error={deleteError} />}
+
+            <div className="rounded-md border border-danger/30 bg-danger-bg p-4 text-xs text-on-card-surface">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
+                <div className="space-y-1">
+                  <p className="font-bold text-danger">
+                    Deseja excluir o atleta {deleteTarget.fullName}?
+                  </p>
+                  <p className="text-text-secondary">
+                    O atleta será removido da lista de elenco ativo e dos painéis do clube,
+                    liberando sua matrícula ({deleteTarget.externalCode}) e preservando a
+                    integridade dos registros de auditoria.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteError(null);
+                }}
+                className="rounded border border-border-strong px-4 py-2 text-xs font-bold text-on-card-surface hover:bg-surface-subtle disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void handleConfirmDeleteAthlete()}
+                className="inline-flex items-center gap-1.5 rounded bg-danger px-4 py-2 text-xs font-bold text-white hover:opacity-90 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {deleting ? 'Excluindo...' : 'Confirmar Exclusão'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

@@ -76,6 +76,100 @@ export const grantMembershipSchema = z.object({
   role: z.enum(RBAC_ROLES),
 });
 
+function normalizeNullableText(v: string | null | undefined): string | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null) return null;
+  const t = v.trim();
+  return t.length > 0 ? t : null;
+}
+
+function isValidCnpjDigits(digits: string): boolean {
+  if (!/^\d{14}$/.test(digits)) return false;
+  if (/^(\d)\1{13}$/.test(digits)) return false;
+
+  const calcDigit = (slice: string, weights: number[]) => {
+    let sum = 0;
+    for (let i = 0; i < weights.length; i += 1) {
+      sum += Number(slice[i]) * weights[i];
+    }
+    const mod = sum % 11;
+    return mod < 2 ? 0 : 11 - mod;
+  };
+
+  const d1 = calcDigit(digits.slice(0, 12), [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+  const d2 = calcDigit(digits.slice(0, 13), [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+  return Number(digits[12]) === d1 && Number(digits[13]) === d2;
+}
+
+function formatCnpjDigits(digits: string): string {
+  return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8, 12)}-${digits.slice(12, 14)}`;
+}
+
+const optionalCnpjSchema = z
+  .string()
+  .trim()
+  .max(20)
+  .nullable()
+  .optional()
+  .transform((val, ctx) => {
+    if (val === undefined) return undefined;
+    if (val === null) return null;
+    const trimmed = val.trim();
+    if (!trimmed) return null;
+    const digits = trimmed.replace(/\D/g, '');
+    if (!isValidCnpjDigits(digits)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'CNPJ inválido. Informe os 14 dígitos corretos (ex.: 00.000.000/0001-00).',
+      });
+      return z.NEVER;
+    }
+    return formatCnpjDigits(digits);
+  });
+
+const optionalEmailSchema = z
+  .string()
+  .trim()
+  .max(180)
+  .nullable()
+  .optional()
+  .transform((val, ctx) => {
+    if (val === undefined) return undefined;
+    if (val === null) return null;
+    const trimmed = val.trim().toLowerCase();
+    if (!trimmed) return null;
+    const parsed = z.string().email().safeParse(trimmed);
+    if (!parsed.success) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'E-mail institucional / do responsável inválido.',
+      });
+      return z.NEVER;
+    }
+    return trimmed;
+  });
+
+const clubInstitutionalFields = {
+  legalName: z.string().trim().max(200).nullable().optional().transform(normalizeNullableText),
+  cnpj: optionalCnpjSchema,
+  isSaf: z.boolean().optional(),
+  clubSize: z.string().trim().max(60).nullable().optional().transform(normalizeNullableText),
+  competitionSeries: z.string().trim().max(60).nullable().optional().transform(normalizeNullableText),
+  competitionDivision: z.string().trim().max(60).nullable().optional().transform(normalizeNullableText),
+  accessTier: z.string().trim().max(80).nullable().optional().transform(normalizeNullableText),
+  responsibleName: z.string().trim().max(160).nullable().optional().transform(normalizeNullableText),
+  responsibleRole: z.string().trim().max(80).nullable().optional().transform(normalizeNullableText),
+  responsiblePhone: z.string().trim().max(32).nullable().optional().transform(normalizeNullableText),
+  responsibleEmail: optionalEmailSchema,
+  postalCode: z.string().trim().max(12).nullable().optional().transform(normalizeNullableText),
+  streetAddress: z.string().trim().max(200).nullable().optional().transform(normalizeNullableText),
+  addressNumber: z.string().trim().max(20).nullable().optional().transform(normalizeNullableText),
+  addressComplement: z.string().trim().max(100).nullable().optional().transform(normalizeNullableText),
+  neighborhood: z.string().trim().max(100).nullable().optional().transform(normalizeNullableText),
+  trainingCenterName: z.string().trim().max(160).nullable().optional().transform(normalizeNullableText),
+  trainingCenterAddress: z.string().trim().max(300).nullable().optional().transform(normalizeNullableText),
+};
+
 export const createOnboardingClubSchema = z.object({
   name: z.string().trim().min(2).max(160),
   shortCode: z
@@ -88,7 +182,30 @@ export const createOnboardingClubSchema = z.object({
   city: z.string().trim().max(100).nullable().optional().default(null),
   stateUf: z.string().trim().max(4).nullable().optional().default(null),
   logoStorageKey: z.string().trim().max(720_000).nullable().optional().default(null),
+  ...clubInstitutionalFields,
 });
+
+export const createClubSchema = createOnboardingClubSchema;
+
+export const updateClubSchema = z
+  .object({
+    name: z.string().trim().min(2).max(160).optional(),
+    shortCode: z
+      .string()
+      .trim()
+      .min(2)
+      .max(12)
+      .regex(/^[A-Za-z0-9_-]+$/, 'Sigla deve conter apenas letras, números, hífen ou underscore.')
+      .optional(),
+    country: z.string().trim().min(2).max(80).optional(),
+    city: z.string().trim().max(100).nullable().optional(),
+    stateUf: z.string().trim().max(4).nullable().optional(),
+    logoStorageKey: z.string().trim().max(720_000).nullable().optional(),
+    ...clubInstitutionalFields,
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'Informe ao menos um campo do clube para atualizar.',
+  });
 
 export const createInvitationSchema = z.object({
   email: z.string().trim().email('Informe um e-mail válido.').max(180),

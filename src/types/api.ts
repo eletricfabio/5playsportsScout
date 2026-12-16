@@ -175,6 +175,24 @@ export interface ClubSummary {
   stateUf: string | null;
   logoStorageKey: string | null;
   isActive: boolean;
+  legalName?: string | null;
+  cnpj?: string | null;
+  isSaf?: boolean;
+  clubSize?: string | null;
+  competitionSeries?: string | null;
+  competitionDivision?: string | null;
+  accessTier?: string | null;
+  responsibleName?: string | null;
+  responsibleRole?: string | null;
+  responsiblePhone?: string | null;
+  responsibleEmail?: string | null;
+  postalCode?: string | null;
+  streetAddress?: string | null;
+  addressNumber?: string | null;
+  addressComplement?: string | null;
+  neighborhood?: string | null;
+  trainingCenterName?: string | null;
+  trainingCenterAddress?: string | null;
 }
 
 export interface CategorySummary {
